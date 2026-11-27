@@ -15,6 +15,7 @@ import {
   renewTwakeSession,
   useTwakeSession,
 } from '../api/useTwakeSession';
+import { useTwakeThemeScope } from '../hooks/useTwakeThemeScope';
 import { ensureSdkSignedIn, getPlatformSdk, platformURLOf } from '../platform';
 
 export interface Platform {
@@ -40,6 +41,7 @@ export const PlatformProvider = ({ children }: PropsWithChildren) => {
   const { authenticated } = useAuth();
   const { data: session, error } = useTwakeSession(authenticated);
   const refreshURL = refreshURLOf(error);
+  useTwakeThemeScope();
 
   useEffect(() => {
     if (refreshURL) {
