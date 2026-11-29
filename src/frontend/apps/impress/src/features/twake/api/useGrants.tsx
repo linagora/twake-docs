@@ -82,18 +82,6 @@ export const createGrant = async ({
   return response.json() as Promise<Grant>;
 };
 
-export function useCreateGrant() {
-  const queryClient = useQueryClient();
-  return useMutation<Grant, APIError, CreateGrantParams>({
-    mutationFn: createGrant,
-    onSuccess: (_data, { docId }) => {
-      void queryClient.invalidateQueries({
-        queryKey: [KEY_LIST_GRANTS, docId],
-      });
-    },
-  });
-}
-
 const invalidateGrants = (queryClient: QueryClient, docId: Doc['id']) => {
   void queryClient.invalidateQueries({ queryKey: [KEY_LIST_GRANTS, docId] });
   void queryClient.invalidateQueries({ queryKey: [KEY_MANAGED_ACCESSES] });

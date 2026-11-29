@@ -16,10 +16,7 @@ export function useSuggestions(
   return useQuery<Suggestion[]>({
     queryKey: [KEY_SUGGESTIONS, platformURL, query],
     queryFn: async () => {
-      if (!platformURL) {
-        return [];
-      }
-      const response = await getPlatformSdk(platformURL).fetchJSON<{
+      const response = await getPlatformSdk(platformURL as string).fetchJSON<{
         data: ApiSuggestion[];
       }>(`/contacts/suggest?q=${encodeURIComponent(query)}&limit=10`);
       return toSuggestions(response.data);
