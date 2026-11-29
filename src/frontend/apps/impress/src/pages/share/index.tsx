@@ -10,6 +10,7 @@ import { KEY_DOC, useDoc } from '@/docs/doc-management';
 import { useAuth, useAuthQuery } from '@/features/auth';
 import {
   hasTriedRenewal,
+  isTwakePlatform,
   refreshURLOf,
   usePlatform,
   useTwakeSession,
@@ -128,7 +129,8 @@ const Page: NextPageWithLayout = () => {
       </Message>
     );
   }
-  const offPlatform = sessionFetched && !session?.workplace_fqdn;
+  const offPlatform =
+    !isTwakePlatform() || (sessionFetched && !session?.workplace_fqdn);
   if (failed || isError || offPlatform || status === 'failed') {
     return (
       <Message>

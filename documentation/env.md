@@ -273,6 +273,7 @@ NODE_ENV=production NEXT_PUBLIC_PUBLISH_AS_MIT=false yarn build
 | API_ORIGIN     | backend domain - it uses the current domain if not initialized                     |         |
 | SW_DEACTIVATED | To not install the service worker                                                  |         |
 | PUBLISH_AS_MIT | Removes packages whose licences are incompatible with the MIT licence (see  below) | true    |
+| TWAKE_PLATFORM | `true` to run Docs in a Twake Workplace (Twake bar, session and sharing with Drive) |         |
 
 Packages with licences incompatible with the MIT licence:
 

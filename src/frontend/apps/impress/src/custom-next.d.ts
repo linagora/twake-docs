@@ -29,5 +29,6 @@ namespace NodeJS {
     NEXT_PUBLIC_API_ORIGIN?: string;
     NEXT_PUBLIC_PUBLISH_AS_MIT?: string;
     NEXT_PUBLIC_SW_DEACTIVATED?: string;
+    NEXT_PUBLIC_TWAKE_PLATFORM?: string;
   }
 }

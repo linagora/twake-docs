@@ -4,6 +4,8 @@ import { APIError, errorCauses, fetchAPI } from '@/api';
 import { gotoLogin } from '@/features/auth/utils';
 import { safeSessionStorage } from '@/utils/storages';
 
+import { isTwakePlatform } from '../isTwakePlatform';
+
 /**
  * What the Twake bar and SDK need from the session: the id token of the SSO
  * and the address of the user's Workplace. Served by the twake app of the
@@ -83,7 +85,7 @@ export function useTwakeSession(enabled: boolean) {
   return useQuery<TwakeSession, APIError>({
     queryKey: [KEY_TWAKE_SESSION],
     queryFn: getTwakeSession,
-    enabled,
+    enabled: enabled && isTwakePlatform(),
     // Read once per page: the SDK then lives on its own token, and a renewal
     // must never navigate away from a document being edited
     staleTime: Infinity,
