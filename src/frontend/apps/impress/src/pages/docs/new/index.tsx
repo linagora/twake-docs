@@ -14,7 +14,11 @@ import {
 } from '@/features/docs/doc-management';
 import { useUpdateDocLink } from '@/features/docs/doc-share/api/useUpdateDocLink';
 import { useSkeletonStore } from '@/features/skeletons';
-import { useCreatePlacedDoc } from '@/features/twake';
+import {
+  refreshURLOf,
+  useCreatePlacedDoc,
+  useTwakeSession,
+} from '@/features/twake';
 import { MainLayout } from '@/layouts';
 import { NextPageWithLayout } from '@/types/next';
 
@@ -30,6 +34,11 @@ const Page: NextPageWithLayout = () => {
   const instance = searchParams.get('instance');
   const dirId = searchParams.get('dir_id');
   const { authenticated } = useAuth();
+  // An expired id token sends the page to the SSO: creating before that would
+  // create the document again on the way back
+  const { status, fetchStatus, error } = useTwakeSession(authenticated);
+  const sessionSettled =
+    (status !== 'pending' || fetchStatus === 'idle') && !refreshURLOf(error);
 
   const { mutateAsync: createDocAsync, data: doc } = useCreateDoc();
   const { mutateAsync: createPlacedDocAsync, data: placedDoc } =
@@ -55,6 +64,9 @@ const Page: NextPageWithLayout = () => {
     if (!authenticated) {
       setAuthUrl();
       window.location.replace(LOGIN_URL);
+      return;
+    }
+    if (!sessionSettled) {
       return;
     }
 
@@ -110,6 +122,7 @@ const Page: NextPageWithLayout = () => {
     placedDoc,
     linkRole,
     redirectToDoc,
+    sessionSettled,
     title,
     updateDocLinkAsync,
   ]);
