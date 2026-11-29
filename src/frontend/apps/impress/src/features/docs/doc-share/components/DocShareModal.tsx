@@ -18,6 +18,7 @@ import { User } from '@/features/auth';
 import {
   InviteGroupRow,
   Invitee,
+  KEY_MANAGED_ACCESSES,
   QuickSearchGroupGrant,
   toInvitee,
   usePlatform,
@@ -197,6 +198,7 @@ export const DocShareModal = ({ doc, onClose, isRootDoc = true }: Props) => {
       KEY_LIST_DOC_INVITATIONS,
       KEY_LIST_DOC_ACCESS_REQUESTS,
       KEY_LIST_DOC_ACCESSES,
+      KEY_MANAGED_ACCESSES,
     ].forEach((key) => {
       void queryClient.invalidateQueries({
         queryKey: [key],

@@ -11,6 +11,7 @@ import { User } from '@/features/auth';
 import {
   Invitee,
   KEY_LIST_GRANTS,
+  KEY_MANAGED_ACCESSES,
   createGrant,
   shareByEmail,
   usePlatform,
@@ -138,6 +139,9 @@ export const DocShareAddMemberList = ({
     });
     if (platformURL) {
       await queryClient.invalidateQueries({ queryKey: [KEY_LIST_GRANTS] });
+      await queryClient.invalidateQueries({
+        queryKey: [KEY_MANAGED_ACCESSES],
+      });
       await queryClient.invalidateQueries({
         queryKey: [KEY_LIST_DOC_ACCESSES],
       });

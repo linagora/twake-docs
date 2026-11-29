@@ -1,7 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { APIError, errorCauses, fetchAPI } from '@/api';
 import { Doc, Role } from '@/docs/doc-management';
+
+import { KEY_MANAGED_ACCESSES } from './useManagedAccesses';
 
 /**
  * A document shared with a group of the organization, or placed in a shared
@@ -87,6 +94,11 @@ export function useCreateGrant() {
   });
 }
 
+const invalidateGrants = (queryClient: QueryClient, docId: Doc['id']) => {
+  void queryClient.invalidateQueries({ queryKey: [KEY_LIST_GRANTS, docId] });
+  void queryClient.invalidateQueries({ queryKey: [KEY_MANAGED_ACCESSES] });
+};
+
 export function useUpdateGrant() {
   const queryClient = useQueryClient();
   return useMutation<
@@ -107,11 +119,7 @@ export function useUpdateGrant() {
       }
       return response.json() as Promise<Grant>;
     },
-    onSuccess: (_data, { docId }) => {
-      void queryClient.invalidateQueries({
-        queryKey: [KEY_LIST_GRANTS, docId],
-      });
-    },
+    onSuccess: (_data, { docId }) => invalidateGrants(queryClient, docId),
   });
 }
 
@@ -129,11 +137,7 @@ export function useDeleteGrant() {
         );
       }
     },
-    onSuccess: (_data, { docId }) => {
-      void queryClient.invalidateQueries({
-        queryKey: [KEY_LIST_GRANTS, docId],
-      });
-    },
+    onSuccess: (_data, { docId }) => invalidateGrants(queryClient, docId),
   });
 }
 
