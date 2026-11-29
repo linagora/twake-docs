@@ -150,7 +150,7 @@ const Page: NextPageWithLayout = () => {
       <Head>
         <meta name="robots" content="noindex" />
       </Head>
-      <DocShareModal doc={doc} onClose={onClose} />
+      <DocShareModal doc={doc} onClose={onClose} isRootDoc={doc.depth === 1} />
     </>
   );
 };

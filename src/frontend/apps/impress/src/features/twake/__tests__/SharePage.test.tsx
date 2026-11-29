@@ -49,6 +49,20 @@ vi.mock('@/features/docs/doc-share/components/DocShareModal', () => ({
 }));
 
 describe('the share page framed by Drive', () => {
+  it.each([
+    [1, 'true'],
+    [3, 'false'],
+  ])(
+    'tells the dialog whether a document of depth %i is a root',
+    async (depth, isRoot) => {
+      doc.current = { id: 'd1', depth };
+      render(<Page />, { wrapper: AppWrapper });
+
+      const modal = await screen.findByTestId('share-modal');
+      expect(modal.dataset.root).toBe(isRoot);
+    },
+  );
+
   it('says the document cannot be shared outside a Twake build', () => {
     flag.on = false;
     render(<Page />, { wrapper: AppWrapper });
