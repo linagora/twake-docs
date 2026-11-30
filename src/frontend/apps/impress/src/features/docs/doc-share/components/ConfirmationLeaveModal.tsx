@@ -1,9 +1,10 @@
 import { Button, Modal, ModalSize } from '@gouvfr-lasuite/ui-components';
 import { useRouter } from 'next/router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { createGlobalStyle, css } from 'styled-components';
 
+import { APIError } from '@/api';
 import { Box, ButtonCloseModal, Text } from '@/components';
 import { useAuth } from '@/features/auth';
 
@@ -29,6 +30,14 @@ export const ConfirmationLeaveModal = ({
 }: ConfirmationLeaveModalProps) => {
   const { t } = useTranslation();
   const router = useRouter();
+  // Twake: an access a group or a drive gives cannot be left, its grant would
+  // give it back; the answer names them
+  const [heldBy, setHeldBy] = useState<string[] | null>(null);
+  const onLeaveError = (error: APIError) => {
+    if (error.cause?.[0] === 'held_by_grant') {
+      setHeldBy(error.cause.slice(1));
+    }
+  };
   const { mutate: leaveDoc, isPending: isLeavePending } = useLeaveDoc({
     onSuccess: () => {
       if (router.pathname !== `/`) {
@@ -37,6 +46,7 @@ export const ConfirmationLeaveModal = ({
         onClose();
       }
     },
+    onError: onLeaveError,
   });
 
   return (
@@ -54,7 +64,7 @@ export const ConfirmationLeaveModal = ({
       aria-describedby="modal-leave-doc-desc"
       rightActions={
         <>
-          {doc.abilities.leave ? (
+          {heldBy ? null : doc.abilities.leave ? (
             <ButtonsLeaveDoc
               leave={() => leaveDoc({ docId: doc.id })}
               isPending={isLeavePending}
@@ -66,6 +76,7 @@ export const ConfirmationLeaveModal = ({
               leave={() => leaveDoc({ docId: doc.id })}
               isLeavePending={isLeavePending}
               onClose={onClose}
+              onLeaveError={onLeaveError}
             />
           )}
         </>
@@ -108,7 +119,12 @@ export const ConfirmationLeaveModal = ({
           line-height: 1.6;
         `}
       >
-        {doc.abilities.leave ? (
+        {heldBy ? (
+          t(
+            'This access comes from {{names}}: to stop seeing this document, leave {{names}} or ask its administrator to take you out.',
+            { names: heldBy.join(', ') },
+          )
+        ) : doc.abilities.leave ? (
           <TextModal />
         ) : (
           <TextModalMember docId={doc.id} />
@@ -220,14 +236,16 @@ const ButtonsLeaveMemberDoc = ({
   leave,
   isLeavePending,
   onClose,
+  onLeaveError,
 }: {
   doc: Doc;
   leave: () => void;
   isLeavePending: boolean;
   onClose: () => void;
+  onLeaveError: (error: APIError) => void;
 }) => {
   const { mutateAsync: deleteDocAccess, isPending: isDeletePending } =
-    useDeleteDocAccess();
+    useDeleteDocAccess({ onError: onLeaveError });
   const { access, isLoading, isError } = useGetMyAccess(doc.id);
   const { isLastOwner } = useWhoAmI(access);
 
@@ -243,7 +261,11 @@ const ButtonsLeaveMemberDoc = ({
     <ButtonsLeaveDoc
       leave={async () => {
         if (access) {
-          await deleteDocAccess({ docId: doc.id, accessId: access.id });
+          try {
+            await deleteDocAccess({ docId: doc.id, accessId: access.id });
+          } catch {
+            return;
+          }
           leave();
         } else {
           leave();
