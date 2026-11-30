@@ -84,6 +84,23 @@ describe('/docs/new', () => {
     expect(fetchMock.callHistory.called(SESSION)).toBe(false);
   });
 
+  it('leaves the link settings of the address aside on the platform (LNK-05)', async () => {
+    search.current = 'link-reach=public&link-role=editor';
+    fetchMock.get(SESSION, {
+      sub: 'alice',
+      id_token: 'jwt',
+      workplace_fqdn: 'alice.example',
+    });
+    fetchMock.put(`${API}documents/plain/link-configuration/`, {});
+
+    render(<Page />, { wrapper: AppWrapper });
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/plain'));
+    expect(
+      fetchMock.callHistory.called(`${API}documents/plain/link-configuration/`),
+    ).toBe(false);
+  });
+
   it('creates as before off the platform, where the session is not found', async () => {
     search.current = '';
     fetchMock.get(SESSION, 404);

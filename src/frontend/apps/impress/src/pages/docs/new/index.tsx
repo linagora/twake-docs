@@ -15,6 +15,7 @@ import {
 import { useUpdateDocLink } from '@/features/docs/doc-share/api/useUpdateDocLink';
 import { useSkeletonStore } from '@/features/skeletons';
 import {
+  isTwakePlatform,
   refreshURLOf,
   useCreatePlacedDoc,
   useTwakeSession,
@@ -27,8 +28,10 @@ const Page: NextPageWithLayout = () => {
   const { setIsSkeletonVisible } = useSkeletonStore();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const linkReach = searchParams.get('link-reach');
-  const linkRole = searchParams.get('link-role');
+  // On the platform the reach of a link is a choice of its owner, never of
+  // whoever wrote the address (LNK-05)
+  const linkReach = isTwakePlatform() ? null : searchParams.get('link-reach');
+  const linkRole = isTwakePlatform() ? null : searchParams.get('link-role');
   const title = searchParams.get('title');
   // From Drive: the instance and folder where the pointer of the document goes
   const instance = searchParams.get('instance');
