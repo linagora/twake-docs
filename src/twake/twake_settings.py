@@ -79,6 +79,7 @@ class TwakeMixin:
             "twake.middleware.ActorMiddleware",
             "twake.middleware.DocumentMovedMiddleware",
             "twake.middleware.LeaveHeldByGrantMiddleware",
+            "twake.middleware.RoleHeldByGrantMiddleware",
         ]
 
 
