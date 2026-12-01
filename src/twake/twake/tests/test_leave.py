@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from core import factories, models
 
+from twake import views
 from twake.models import Grant, GrantMember, ManagedAccess
 
 pytestmark = pytest.mark.django_db
@@ -167,3 +168,56 @@ def test_a_line_is_removed_under_its_own_document_only(plan, team, alice, bob):
     client_of(alice).delete(f"{API}documents/{other.pk}/accesses/{access.pk}/")
 
     assert models.DocumentAccess.objects.get(pk=access.pk).role == "administrator"
+
+
+# twake-qa of 01/12, INH-01: a role changed in the modal is the direct role
+
+
+def set_role(user, plan, access, role):
+    return client_of(user).patch(
+        f"{API}documents/{plan.pk}/accesses/{access.pk}/", {"role": role}, format="json"
+    )
+
+
+def test_a_lowered_direct_role_keeps_the_role_of_the_drive_and_stays_lowered(
+    plan, team, alice, bob
+):
+    """bob, administrator by hand and editor through the drive, lowered to
+    reader: editor while the drive gives it, reader once it does not."""
+    access = held(plan, bob, previous="administrator")
+    models.DocumentAccess.objects.filter(pk=access.pk).update(role="administrator")
+
+    response = set_role(alice, plan, access, "reader")
+
+    assert response.status_code == 200, response.content
+    assert models.DocumentAccess.objects.get(pk=access.pk).role == "editor"
+    assert ManagedAccess.objects.get(access=access).previous_role == "reader"
+
+    team.members.update(removed=True)
+    views.recompute_accesses(plan, notify=False)
+    assert models.DocumentAccess.objects.get(pk=access.pk).role == "reader"
+
+
+def test_a_raised_direct_role_outlives_the_drive(plan, team, alice, bob):
+    access = held(plan, bob, previous="reader")
+
+    response = set_role(alice, plan, access, "administrator")
+
+    assert response.status_code == 200, response.content
+    assert models.DocumentAccess.objects.get(pk=access.pk).role == "administrator"
+    team.members.update(removed=True)
+    views.recompute_accesses(plan, notify=False)
+    assert models.DocumentAccess.objects.get(pk=access.pk).role == "administrator"
+
+
+def test_a_role_change_refused_by_docs_changes_nothing(plan, team, bob):
+    access = held(plan, bob, previous="administrator")
+    models.DocumentAccess.objects.filter(pk=access.pk).update(role="administrator")
+    carol = factories.UserFactory()
+    models.DocumentAccess.objects.create(document=plan, user=carol, role="reader")
+
+    response = set_role(carol, plan, access, "reader")
+
+    assert response.status_code == 403
+    assert models.DocumentAccess.objects.get(pk=access.pk).role == "administrator"
+    assert ManagedAccess.objects.get(access=access).previous_role == "administrator"

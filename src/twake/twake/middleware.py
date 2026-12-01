@@ -9,6 +9,7 @@ from rest_framework import exceptions
 from rest_framework.authentication import SessionAuthentication
 
 from core import models
+from core.choices import RoleChoices
 
 from . import events, views
 from .models import Grant
@@ -137,3 +138,51 @@ class LeaveHeldByGrantMiddleware:
                 access.role = from_grants
                 access.save(update_fields=["role", "updated_at"])
         return HttpResponse(status=204)
+
+
+class RoleHeldByGrantMiddleware:
+    """
+    A role set by hand on an access a grant also gives is the direct role: the
+    access keeps the strongest of it and the grant's, and the direct role alone
+    comes back when the grant goes (INH-01), as for a person shared again. The
+    route of Docs checks the rights and writes the role first.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        match = request.resolver_match
+        if (
+            request.method == "PATCH"
+            and match is not None
+            and match.url_name == "document_accesses-detail"
+            and response.status_code == 200
+        ):
+            hold_direct_role(match.kwargs.get("pk"), match.kwargs.get("resource_id"))
+        return response
+
+
+def hold_direct_role(access_id, document_id):
+    with transaction.atomic():
+        access = (
+            models.DocumentAccess.objects.select_for_update(of=("self",))
+            .filter(pk=access_id, document_id=document_id, user__isnull=False)
+            .select_related("document", "twake_managed", "user")
+            .first()
+        )
+        managed = getattr(access, "twake_managed", None) if access else None
+        if managed is None:
+            return
+        from_grants = views.wanted_accesses(access.document).get(
+            access.user.email.lower()
+        )
+        if from_grants is None:
+            return
+        managed.previous_role = access.role
+        managed.save(update_fields=["previous_role"])
+        strongest = RoleChoices.max(from_grants, access.role)
+        if access.role != strongest:
+            access.role = strongest
+            access.save(update_fields=["role", "updated_at"])
