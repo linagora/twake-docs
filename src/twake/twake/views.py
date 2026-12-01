@@ -260,12 +260,22 @@ def stays_under_grant(user, page, target_id, position):
     parent = target if position in ("first-child", "last-child") else target.get_parent()
     if parent is None:
         return False
-    roots = Grant.objects.filter(
+    # Only a grant that makes her administrator of the page: a weaker one
+    # higher up would widen the tree she may move it in (review v12)
+    email = (user.email or "").lower()
+    for grant in Grant.objects.filter(
         document__path__in=page.get_self_and_ancestors_paths(),
-        document__accesses__user=user,
-        document__accesses__twake_managed__isnull=False,
-    ).values_list("document__path", flat=True)
-    return any(parent.path.startswith(root) for root in roots)
+        role__in=PRIVILEGED_ROLES,
+    ).select_related("document"):
+        members = list(grant.members.filter(removed=False, read_only=False))
+        for member in members:
+            member.grant = grant
+        accounts = account_emails(members)
+        if any(accounts.get(m.email, m.email) == email for m in members) and (
+            parent.path.startswith(grant.document.path)
+        ):
+            return True
+    return False
 
 
 def fresh_invitation(email, document, defaults):
