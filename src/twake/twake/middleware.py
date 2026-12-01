@@ -171,17 +171,24 @@ class RoleHeldByGrantMiddleware:
         elif request.method == "POST" and match.url_name == "document_accesses-list":
             own = str(body_field(request, "user_id") or "") == str(user.pk)
         elif request.method == "POST" and match.url_name == "documents-move":
-            # Moved under her own document, the page would stay hers without
-            # the grant (review v11)
+            # Out of the tree the grant holds, the page would stay hers without
+            # the grant (review v11); within it, she tidies the drive
             own = True
         else:
             return None
         document = models.Document.objects.filter(
             pk=view_kwargs.get("resource_id") or view_kwargs.get("pk")
         ).first()
-        if own and document is not None and views.own_role_from_grant(user, document):
-            return JsonResponse({"code": "own_role_from_grant"}, status=403)
-        return None
+        if not own or document is None or not views.own_role_from_grant(user, document):
+            return None
+        if match.url_name == "documents-move" and views.stays_under_grant(
+            user,
+            document,
+            body_field(request, "target_document_id"),
+            body_field(request, "position") or "last-child",
+        ):
+            return None
+        return JsonResponse({"code": "own_role_from_grant"}, status=403)
 
     def __call__(self, request):
         # The role asked, read before Docs writes it: a recompute in between
