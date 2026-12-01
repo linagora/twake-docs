@@ -103,6 +103,19 @@ def post(client, at, add=(), remove=(), source=GROUP):
     )
 
 
+def put_source(client, as_of, members, source=DRIVE):
+    return client.put(
+        "/twake/grants/members/",
+        {
+            "source_kind": "shared_drive",
+            "source_id": source,
+            "as_of": as_of,
+            "members": members,
+        },
+        format="json",
+    )
+
+
 def role_of(user, document):
     access = models.DocumentAccess.objects.filter(document=document, user=user).first()
     return access.role if access else None
@@ -216,6 +229,106 @@ def test_post_members_matches_the_contract_on_every_grant_of_the_source(
         "removed": [],
     }
     assert role_of(erin_user, other) == "editor"
+
+
+def drive_on(alice, title):
+    document = factories.DocumentFactory(
+        title=title, link_reach="restricted", users=[(alice, "owner")]
+    )
+    return Grant.objects.create(
+        document=document,
+        source_kind="shared_drive",
+        source_id=DRIVE,
+        owner_instance="acme.example.net",
+        role="editor",
+    )
+
+
+def test_put_source_members_gives_the_list_to_every_grant_of_the_drive(
+    admin_client, alice, drive, bob_user
+):
+    other = drive_on(alice, "Other")
+
+    response = put_source(admin_client, T0, [BOB])
+
+    assert response.status_code == 200
+    documents = {d["document_id"]: d for d in response.json()["documents"]}
+    assert set(documents) == {PLAN, str(other.document_id)}
+    assert [p["sub"] for p in documents[PLAN]["changed"]] == ["bob"]
+    assert documents[PLAN]["unknown"] == []
+    assert role_of(bob_user, other.document) == "editor"
+
+
+def test_the_same_list_again_only_moves_the_date_of_the_grants(
+    admin_client, alice, drive, bob_user
+):
+    """A drive of many documents: a state that changes nothing writes no member,
+    recomputes no access and reports no document."""
+    drive_on(alice, "Other")
+    put_source(admin_client, T0, [BOB])
+    BOB_AS_THE_STACK_NAMES_HER = {**BOB, "workplace_fqdn": "Bob.Example.NET", "sub": ""}
+
+    response = put_source(admin_client, T1, [BOB_AS_THE_STACK_NAMES_HER])
+
+    assert response.json() == {"documents": []}
+    for grant in Grant.objects.filter(source_id=DRIVE):
+        assert grant.members_as_of.isoformat().startswith("2026-11-27T10:00:01")
+    # The date moved: a list read between the two is stale
+    put_source(admin_client, "2026-11-27T10:00:00.500Z", [])
+    assert role_of(bob_user, drive.document) == "editor"
+
+
+def test_a_list_that_changes_one_member_is_written(admin_client, drive, bob_user, erin_user):
+    put_source(admin_client, T0, [BOB, ERIN])
+
+    response = put_source(admin_client, T1, [{**BOB, "read_only": True}, ERIN])
+
+    assert [p["role"] for p in response.json()["documents"][0]["changed"]] == ["reader"]
+    assert role_of(bob_user, drive.document) == "reader"
+    response = put_source(admin_client, T2, [ERIN])
+    assert [p["sub"] for p in response.json()["documents"][0]["removed"]] == ["bob"]
+
+
+def test_a_member_whose_instance_changed_is_written(admin_client, drive, bob_user):
+    """The instance names the account (astra 6.2, B1): a new one under the same
+    e-mail is no unchanged list."""
+    put_source(admin_client, T0, [BOB])
+
+    put_source(admin_client, T1, [{**BOB, "workplace_fqdn": "bob2.example.net"}])
+
+    member = GrantMember.objects.get(grant=drive, email=BOB["email"])
+    assert member.workplace_fqdn == "bob2.example.net"
+
+
+def test_a_member_removed_then_listed_again_is_written(admin_client, drive, bob_user):
+    put_source(admin_client, T0, [BOB])
+    put_source(admin_client, T1, [])
+
+    response = put_source(admin_client, T2, [BOB])
+
+    assert [p["sub"] for p in response.json()["documents"][0]["changed"]] == ["bob"]
+    assert role_of(bob_user, drive.document) == "editor"
+
+
+def test_a_list_older_than_a_grant_leaves_that_grant_only(
+    admin_client, alice, drive, bob_user
+):
+    later = drive_on(alice, "Later")
+    put(admin_client, later, T2, [])
+
+    response = put_source(admin_client, T1, [BOB])
+
+    assert [d["document_id"] for d in response.json()["documents"]] == [PLAN]
+    assert role_of(bob_user, drive.document) == "editor"
+    assert role_of(bob_user, later.document) is None
+
+
+def test_a_new_grant_takes_the_list_even_with_no_member(admin_client, drive):
+    response = put_source(admin_client, T0, [])
+
+    assert response.json()["documents"][0]["document_id"] == PLAN
+    drive.refresh_from_db()
+    assert drive.members_as_of is not None
 
 
 def test_the_member_count_of_the_grant_follows_the_members(
