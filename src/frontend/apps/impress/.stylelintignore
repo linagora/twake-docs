@@ -1,3 +1,5 @@
 out/**/*
 public/assets/fonts/**/*
 node_modules/**/*
+public/twake-theme/vars.css
+public/twake-theme/ramp.css

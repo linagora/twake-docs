@@ -1,63 +1,134 @@
 /*
  * Docs in the look of Twake Workplace, served at /twake-theme/theme.css (/twake/ is
  * kept for the admin routes of the twake app) and loaded
- * through FRONTEND_CSS_URL. Values from twake-mui (palette.json of twake-css,
- * radius.ts, makeShadows.ts, makePalette.ts, Layout/Content.tsx).
+ * through FRONTEND_CSS_URL. Every colour and shadow is a variable of
+ * @linagora/twake-css, copied next to this sheet at build time
+ * (scripts/copy-twake-css.mjs); radii from radius.ts, layout from
+ * Layout/Content.tsx of twake-mui.
  *
  * Every rule hangs on `data-twake-theme`, which the front puts on <html> in a
  * Twake build only (NEXT_PUBLIC_TWAKE_PLATFORM): elsewhere the sheet does
- * nothing. The provider of ui-components puts the theme class on <html> too:
- * values shared by both schemes go on `:root`, light-only ones on
- * `:root:not(.cunningham-theme--dark)` and dark-only ones on
- * `.cunningham-theme--dark`, each one more specific than the bundle.
+ * nothing. The front also names the scheme of Docs in `data-theme`, which the
+ * variables of twake-css follow: the same rules serve both schemes, and only
+ * the surfaces of the dark scheme hang on `.cunningham-theme--dark`.
  */
 
+@import url('/twake-theme/vars.css');
+@import url('/twake-theme/ramp.css');
+
 html[data-twake-theme]:root {
-  /* Primary of twake-css; the odd steps are interpolated (provisional) */
-  --c--globals--colors--brand-050: #f6fbff;
-  --c--globals--colors--brand-100: #e3f1ff;
-  --c--globals--colors--brand-150: #dbedff;
-  --c--globals--colors--brand-200: #d2e9ff;
-  --c--globals--colors--brand-250: #c8e4ff;
-  --c--globals--colors--brand-300: #bfdfff;
-  --c--globals--colors--brand-350: #9dceff;
-  --c--globals--colors--brand-400: #7bbdff;
-  --c--globals--colors--brand-450: #60afff;
-  --c--globals--colors--brand-500: #46a2ff;
-  --c--globals--colors--brand-550: #2893ff;
-  --c--globals--colors--brand-600: #0a84ff;
-  --c--globals--colors--brand-650: #0577eb;
-  --c--globals--colors--brand-700: #006bd8;
-  --c--globals--colors--brand-750: #0161c2;
-  --c--globals--colors--brand-800: #0157ad;
-  --c--globals--colors--brand-850: #053c73;
-  --c--globals--colors--brand-900: #082139;
-  --c--globals--colors--brand-950: #05141f;
-  --c--globals--colors--logo-1-light: #0a84ff;
-  --c--globals--colors--logo-2-light: #0a84ff;
-  --c--globals--colors--logo-1-dark: #7bbdff;
-  --c--globals--colors--logo-2-dark: #7bbdff;
+  /* Cunningham wants 19 steps where twake-css has 10: a step between two of
+     them is their midpoint */
+  --c--globals--colors--brand-050: var(--twake-docs-primary-50);
+  --c--globals--colors--brand-100: var(--twake-docs-primary-100);
+  --c--globals--colors--brand-150: color-mix(
+    in srgb,
+    var(--twake-docs-primary-100),
+    var(--twake-docs-primary-200)
+  );
+  --c--globals--colors--brand-200: var(--twake-docs-primary-200);
+  --c--globals--colors--brand-250: color-mix(
+    in srgb,
+    var(--twake-docs-primary-200),
+    var(--twake-docs-primary-300)
+  );
+  --c--globals--colors--brand-300: var(--twake-docs-primary-300);
+  --c--globals--colors--brand-350: color-mix(
+    in srgb,
+    var(--twake-docs-primary-300),
+    var(--twake-docs-primary-400)
+  );
+  --c--globals--colors--brand-400: var(--twake-docs-primary-400);
+  --c--globals--colors--brand-450: color-mix(
+    in srgb,
+    var(--twake-docs-primary-400),
+    var(--twake-docs-primary-500)
+  );
+  --c--globals--colors--brand-500: var(--twake-docs-primary-500);
+  --c--globals--colors--brand-550: color-mix(
+    in srgb,
+    var(--twake-docs-primary-500),
+    var(--twake-docs-primary-600)
+  );
+  --c--globals--colors--brand-600: var(--twake-docs-primary-600);
+  --c--globals--colors--brand-650: color-mix(
+    in srgb,
+    var(--twake-docs-primary-600),
+    var(--twake-docs-primary-700)
+  );
+  --c--globals--colors--brand-700: var(--twake-docs-primary-700);
+  --c--globals--colors--brand-750: color-mix(
+    in srgb,
+    var(--twake-docs-primary-700),
+    var(--twake-docs-primary-800)
+  );
+  --c--globals--colors--brand-800: var(--twake-docs-primary-800);
+  --c--globals--colors--brand-850: color-mix(
+    in srgb,
+    var(--twake-docs-primary-800),
+    var(--twake-docs-primary-900)
+  );
+  --c--globals--colors--brand-900: var(--twake-docs-primary-900);
+
+  /* Past the last step: towards black */
+  --c--globals--colors--brand-950: color-mix(
+    in srgb,
+    var(--twake-docs-primary-900) 60%,
+    var(--twake-palette-common-black)
+  );
+  --c--globals--colors--logo-1-light: var(--twake-docs-primary-600);
+  --c--globals--colors--logo-2-light: var(--twake-docs-primary-600);
+  --c--globals--colors--logo-1-dark: var(--twake-docs-primary-400);
+  --c--globals--colors--logo-2-dark: var(--twake-docs-primary-400);
 
   /* Grey of twake-css, A400 and A900 for the darkest steps */
-  --c--globals--colors--gray-025: #fbfdff;
-  --c--globals--colors--gray-050: #f3f6f9;
-  --c--globals--colors--gray-100: #edf2f7;
-  --c--globals--colors--gray-150: #e1e3e6;
-  --c--globals--colors--gray-200: #d3d5d8;
-  --c--globals--colors--gray-250: #c5c7ca;
-  --c--globals--colors--gray-300: #b8babc;
-  --c--globals--colors--gray-350: #aaacae;
-  --c--globals--colors--gray-400: #9d9fa1;
-  --c--globals--colors--gray-450: #909294;
-  --c--globals--colors--gray-500: #838587;
-  --c--globals--colors--gray-550: #757779;
-  --c--globals--colors--gray-600: #626466;
-  --c--globals--colors--gray-650: #4e5052;
-  --c--globals--colors--gray-700: #48494b;
-  --c--globals--colors--gray-750: #424244;
-  --c--globals--colors--gray-800: #2c3039;
-  --c--globals--colors--gray-850: #242629;
-  --c--globals--colors--gray-900: #1c1b1f;
+  --c--globals--colors--gray-025: var(--twake-palette-grey-50);
+  --c--globals--colors--gray-050: var(--twake-palette-grey-100);
+  --c--globals--colors--gray-100: var(--twake-palette-grey-200);
+  --c--globals--colors--gray-150: var(--twake-palette-grey-300);
+  --c--globals--colors--gray-200: color-mix(
+    in srgb,
+    var(--twake-palette-grey-300),
+    var(--twake-palette-grey-400)
+  );
+  --c--globals--colors--gray-250: var(--twake-palette-grey-400);
+  --c--globals--colors--gray-300: color-mix(
+    in srgb,
+    var(--twake-palette-grey-400),
+    var(--twake-palette-grey-500)
+  );
+  --c--globals--colors--gray-350: var(--twake-palette-grey-500);
+  --c--globals--colors--gray-400: color-mix(
+    in srgb,
+    var(--twake-palette-grey-500),
+    var(--twake-palette-grey-600)
+  );
+  --c--globals--colors--gray-450: var(--twake-palette-grey-600);
+  --c--globals--colors--gray-500: color-mix(
+    in srgb,
+    var(--twake-palette-grey-600),
+    var(--twake-palette-grey-700)
+  );
+  --c--globals--colors--gray-550: var(--twake-palette-grey-700);
+  --c--globals--colors--gray-600: color-mix(
+    in srgb,
+    var(--twake-palette-grey-700),
+    var(--twake-palette-grey-800)
+  );
+  --c--globals--colors--gray-650: var(--twake-palette-grey-800);
+  --c--globals--colors--gray-700: color-mix(
+    in srgb,
+    var(--twake-palette-grey-800),
+    var(--twake-palette-grey-900)
+  );
+  --c--globals--colors--gray-750: var(--twake-palette-grey-900);
+  --c--globals--colors--gray-800: var(--twake-palette-grey-A400);
+  --c--globals--colors--gray-850: color-mix(
+    in srgb,
+    var(--twake-palette-grey-A400),
+    var(--twake-palette-grey-A900)
+  );
+  --c--globals--colors--gray-900: var(--twake-palette-grey-A900);
 
   /* radius.ts: buttons and badges are pills, a paper is 6px (shape) */
   --c--components--button--border-radius: 100px;
@@ -66,66 +137,51 @@ html[data-twake-theme]:root {
   --c--components--badge--border-radius: 100px;
   --c--components--modal--border-radius: 6px;
   --c--components--tooltip--border-radius: 4px;
-  --twake-background-default: #f3f6f9;
-  --twake-background-paper: #fff;
-  --twake-action-hover: rgb(66 66 68 / 4%);
-  --twake-action-selected: rgb(66 66 68 / 8%);
-  --twake-divider: rgb(66 66 68 / 12%);
 
-  /* makeShadows: elevation 24 (dialog) and 8 (menu) */
-  --twake-shadow-24:
-    0 12px 16px -8px rgb(66 66 68 / 24%), 0 12px 48px 8px rgb(66 66 68 / 24%),
-    0 0 0 0.5px rgb(66 66 68 / 12%);
-  --twake-shadow-8:
-    0 5px 8px -2px rgb(66 66 68 / 13%), 0 6px 26px 2px rgb(66 66 68 / 11%),
-    0 0 0 0.5px rgb(66 66 68 / 12%);
-  --c--components--modal--box-shadow: var(--twake-shadow-24);
-  --c--components--modal--background-color: var(--twake-background-paper);
-}
+  /* A dialog has the elevation 24 */
+  --c--components--modal--box-shadow: var(--twake-shadows-24);
+  --c--components--modal--background-color: var(
+    --twake-palette-background-paper
+  );
 
-html[data-twake-theme]:root:not(.cunningham-theme--dark) {
-  --c--contextuals--background--semantic--brand--primary: #0a84ff;
-  --c--contextuals--background--semantic--brand--primary-hover: #006bd8;
-  --c--contextuals--content--semantic--brand--primary: #0a84ff;
-  --c--contextuals--content--semantic--neutral--primary: rgb(66 66 68 / 90%);
-  --c--contextuals--content--semantic--neutral--secondary: rgb(66 66 68 / 64%);
-  --c--contextuals--border--surface--primary: var(--twake-divider);
+  /* The roles: their variables follow data-theme */
+  --c--contextuals--background--semantic--brand--primary: var(
+    --twake-palette-primary-main
+  );
+  --c--contextuals--background--semantic--brand--primary-hover: var(
+    --twake-palette-primary-dark
+  );
+  --c--contextuals--content--semantic--brand--primary: var(
+    --twake-palette-primary-main
+  );
+  --c--contextuals--content--semantic--neutral--primary: var(
+    --twake-palette-text-primary
+  );
+  --c--contextuals--content--semantic--neutral--secondary: var(
+    --twake-palette-text-secondary
+  );
+  --c--contextuals--border--surface--primary: var(--twake-palette-divider);
 }
 
 html[data-twake-theme].cunningham-theme--dark {
-  --twake-background-default: #2c3039;
-  --twake-background-paper: #4e5052;
-  --twake-action-hover: rgb(255 255 255 / 8%);
-  --twake-action-selected: rgb(255 255 255 / 16%);
-  --twake-divider: rgb(255 255 255 / 16%);
-  --twake-shadow-24:
-    0 12px 16px -8px rgb(0 0 0 / 24%), 0 12px 48px 8px rgb(0 0 0 / 24%),
-    0 0 0 0.5px rgb(255 255 255 / 8%);
-  --twake-shadow-8:
-    0 5px 8px -2px rgb(0 0 0 / 13%), 0 6px 26px 2px rgb(0 0 0 / 11%),
-    0 0 0 0.5px rgb(255 255 255 / 8%);
-  --c--contextuals--background--surface--primary: var(--twake-background-paper);
+  --c--contextuals--background--surface--primary: var(
+    --twake-palette-background-paper
+  );
   --c--contextuals--background--surface--secondary: var(
-    --twake-background-default
+    --twake-palette-background-default
   );
   --c--contextuals--background--surface--tertiary: var(
-    --twake-background-default
+    --twake-palette-background-default
   );
-  --c--contextuals--background--semantic--brand--primary: #7bbdff;
-  --c--contextuals--background--semantic--brand--primary-hover: #46a2ff;
-  --c--contextuals--content--semantic--brand--on-brand: rgb(66 66 68 / 90%);
-  --c--contextuals--content--semantic--brand--primary: #7bbdff;
-  --c--contextuals--content--semantic--neutral--primary: #fff;
-  --c--contextuals--content--semantic--neutral--secondary: rgb(
-    255 255 255 / 64%
+  --c--contextuals--content--semantic--brand--on-brand: var(
+    --twake-palette-primary-contrastText
   );
-  --c--contextuals--border--surface--primary: var(--twake-divider);
 }
 
 /* Layout/Content.tsx: the page in background.default, the content a paper
    card 16px from the edges, flat under 1024px */
 html[data-twake-theme] .--docs--main-layout {
-  background: var(--twake-background-default);
+  background: var(--twake-palette-background-default);
 }
 
 /* Under 1024px the panel is docked or a drawer over the content: it keeps
@@ -140,7 +196,7 @@ html[data-twake-theme] .--docs--main-layout {
     height: calc(100dvh - var(--twake-bar-height, 0px) - 32px);
     margin: 16px 16px 16px 0;
     border-radius: 16px;
-    background: var(--twake-background-paper);
+    background: var(--twake-palette-background-paper);
   }
 }
 
@@ -175,7 +231,7 @@ html[data-twake-theme] .bn-root.bn-container.bn-mantine {
   --bn-colors-editor-text: var(
     --c--contextuals--content--semantic--neutral--primary
   );
-  --bn-colors-menu-background: var(--twake-background-paper);
+  --bn-colors-menu-background: var(--twake-palette-background-paper);
   --bn-colors-menu-text: var(
     --c--contextuals--content--semantic--neutral--primary
   );
@@ -185,16 +241,16 @@ html[data-twake-theme] .bn-root.bn-container.bn-mantine {
   --bn-colors-tooltip-text: var(
     --c--contextuals--content--semantic--neutral--on-neutral
   );
-  --bn-colors-hovered-background: var(--twake-action-hover);
+  --bn-colors-hovered-background: var(--twake-palette-action-hover);
   --bn-colors-hovered-text: var(
     --c--contextuals--content--semantic--neutral--primary
   );
-  --bn-colors-selected-background: var(--twake-action-selected);
+  --bn-colors-selected-background: var(--twake-palette-action-selected);
   --bn-colors-selected-text: var(
     --c--contextuals--content--semantic--neutral--primary
   );
-  --bn-colors-border: var(--twake-divider);
-  --bn-colors-shadow: var(--twake-divider);
+  --bn-colors-border: var(--twake-palette-divider);
+  --bn-colors-shadow: var(--twake-palette-divider);
   --bn-colors-side-menu: var(
     --c--contextuals--content--semantic--neutral--tertiary
   );
@@ -235,7 +291,7 @@ html[data-twake-theme]
 /* Menus: a paper of elevation 8 */
 html[data-twake-theme] .--docs--drop-button-popover {
   border-radius: 6px;
-  box-shadow: var(--twake-shadow-8);
+  box-shadow: var(--twake-shadows-8);
 }
 
 /* The header of phones animates the logo of Docs (a Lottie file, not
