@@ -196,6 +196,16 @@ class SourceMembersSerializer(serializers.Serializer):
     remove = MemberSerializer(many=True, required=False)
 
 
+class SourceMemberListSerializer(serializers.Serializer):
+    """`PUT /twake/grants/members/`: the complete list of a source at a date,
+    for every grant of that source."""
+
+    source_kind = serializers.ChoiceField(choices=SourceKind.choices)
+    source_id = serializers.CharField(max_length=255)
+    as_of = serializers.DateTimeField()
+    members = MemberSerializer(many=True)
+
+
 class ManagedAccessItemSerializer(serializers.Serializer):
     """One member a grant gives access to."""
 

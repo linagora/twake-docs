@@ -24,3 +24,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Crash-- (CTO)
 - Why: one Docs serves every organisation. Knowing an address is enough to share or to ask, as with an e-mail; a search across organisations would list people one does not know.
 - Scope: the user search of Docs is closed by the twake app, without a change to Docs. Invitations and access requests are left as Docs makes them.
+
+## 2026-12-01, [Architecture] The state of a drive is given once for all its grants
+
+- Decision: the side service gives the complete list of the members of a drive in one call, `PUT /twake/grants/members/`, for every grant of that drive. A grant whose members the list does not change only takes the date of the list (`members_as_of`), without recomputing the accesses of its document; the others are written as by `PUT /twake/grants/{id}/members/`, and only they are reported.
+- Decided by: Crash-- (CTO), on a measure of docs-drive (a drive of 142 documents took 35 s per state)
+- Why: a state of a drive comes on every change of the drive and every night; its cost now follows the documents whose members change, not every document of the drive.
+- Scope: an unchanged list no longer recomputes the accesses of the documents of the drive: an access that drifted from its grant without a change of members waits for the next change of those members.

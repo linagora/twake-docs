@@ -50,6 +50,7 @@ from .models import (
     ManagedInvitation,
     SourceKind,
     WorkplaceUser,
+    normalize_instance,
     workplace_fqdn_of,
 )
 from .oidc import WORKPLACE_FQDN_SESSION_KEY
@@ -1390,11 +1391,63 @@ def write_members(grant, members, as_of):
     count_members(grant)
 
 
-@admin_route(["POST"])
+def lists_the_same(grant, members):
+    """Whether writing this list would leave the members of the grant as they
+    are: the same people, with the same read-only flag, sub and instance."""
+    rows = {row.email: row for row in grant.members.all() if not row.removed}
+    if set(rows) != {item["email"].lower() for item in members}:
+        return False
+    for item in members:
+        row = rows[item["email"].lower()]
+        fqdn = normalize_instance(item.get("workplace_fqdn"))
+        if row.read_only != item["read_only"]:
+            return False
+        if (item.get("sub") and row.sub != item["sub"]) or (fqdn and row.workplace_fqdn != fqdn):
+            return False
+    return True
+
+
+def put_source_members(request):
+    """
+    The complete list of the members of a group or a drive, read at `as_of`,
+    for every grant of that source.
+
+    A grant that already has a newer list is left. A grant whose members the
+    list does not change only takes its date: no access to recompute and
+    nothing to report, so that a drive of many documents costs one write per
+    grant. The others are written as by `PUT /twake/grants/{id}/members/`.
+    """
+    serializer = serializers.SourceMemberListSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    as_of, members = data["as_of"], data["members"]
+    documents = []
+    with transaction.atomic():
+        for grant in (
+            Grant.objects.select_for_update()
+            .select_related("document")
+            .filter(source_kind=data["source_kind"], source_id=data["source_id"])
+            .order_by("document_id", "pk")
+        ):
+            if grant.members_as_of and as_of < grant.members_as_of:
+                continue
+            if grant.members_as_of and lists_the_same(grant, members):
+                Grant.objects.filter(pk=grant.pk).update(members_as_of=as_of)
+                continue
+            write_members(grant, members, as_of)
+            report = recompute_accesses(grant.document)
+            body = describe_changes(grant.document, report, grant)
+            documents.append({**body, "unknown": report["unknown"]})
+    return Response({"documents": documents})
+
+
+@admin_route(["POST", "PUT"])
 def source_members(request):
     """People added to or removed from a group or a drive, on every grant of
     that source at once. Each row keeps its date, so that a change older than
-    the one already applied does nothing."""
+    the one already applied does nothing. PUT gives the complete list instead."""
+    if request.method == "PUT":
+        return put_source_members(request)
     serializer = serializers.SourceMembersSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
