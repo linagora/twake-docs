@@ -235,3 +235,55 @@ def test_a_direct_admin_still_moves_a_subpage(alice, bob):
     response = move(bob, child, mine)
 
     assert response.status_code == 200, response.content
+
+
+def drive_on(document, user, role, source):
+    grant = Grant.objects.create(
+        document=document,
+        source_kind="shared_drive",
+        source_id=source,
+        owner_instance="acme.example.net",
+        role=role,
+    )
+    GrantMember.objects.create(grant=grant, email=user.email.lower(), at=timezone.now())
+    views.recompute_accesses(document, notify=False)
+    return grant
+
+
+def test_a_reader_grant_higher_up_does_not_widen_the_tree(alice, bob):
+    """R gives bob reader through a group, P under R administrator through the
+    drive A, X under R is his by hand: moving C out of P to X takes it out of
+    the drive that makes him administrator (review v12, C1)."""
+    r = factories.DocumentFactory(title="R", users=[(alice, "owner")])
+    p = factories.DocumentFactory(parent=r, title="P")
+    c = factories.DocumentFactory(parent=p, title="C")
+    x = factories.DocumentFactory(parent=r, title="X")
+    models.DocumentAccess.objects.create(document=x, user=bob, role="administrator")
+    drive_on(r, bob, "reader", "group-r")
+    drive_a = drive_on(p, bob, "administrator", "drive-a")
+
+    response = move(bob, c, x)
+
+    assert (response.status_code, response.json()["code"]) == (
+        403,
+        "own_role_from_grant",
+    )
+    drive_a.members.update(removed=True)
+    views.recompute_accesses(p, notify=False)
+    c.refresh_from_db()
+    assert c.get_parent() == p
+
+
+def test_under_a_reader_grant_the_tree_of_the_admin_grant_is_still_tidied(
+    alice, bob
+):
+    r = factories.DocumentFactory(title="R", users=[(alice, "owner")])
+    p = factories.DocumentFactory(parent=r, title="P")
+    c = factories.DocumentFactory(parent=p, title="C")
+    d = factories.DocumentFactory(parent=p, title="D")
+    drive_on(r, bob, "reader", "group-r")
+    drive_on(p, bob, "administrator", "drive-a")
+
+    response = move(bob, c, d)
+
+    assert response.status_code == 200, response.content
