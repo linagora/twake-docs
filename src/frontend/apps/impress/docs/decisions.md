@@ -31,3 +31,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Crash-- (CTO), 2026-11-27, with an agent session (Claude Code)
 - Why: about twenty colours (focus rings, the checked item of menus, avatars of invitations) are read in JavaScript, out of reach of the sheet. Pointing them to the variables needs no compiled theme, and so no change to upstream files.
 - Scope: every colour of `colorsTokens`, on the platform only (with a Workplace SDK); off it, Docs keeps the values of its build.
+
+## 2026-12-01, [Architecture] The colours of the sheet are the variables of twake-css
+
+- Decision: the theme sheet has no colour of its own. Every colour and shadow is a variable of `@linagora/twake-css`: its `dist/vars.css`, copied next to the sheet at build time, and the steps of Primary taken from its `palette.json` (`ramp.css`), which `vars.css` does not expose. The 19 steps Cunningham wants are the 10 of twake-css; a step between two of them is their midpoint (`color-mix()`), and `brand-950` mixes the last step with black. The front names the scheme of Docs in `data-theme` on `<html>`, which the variables of twake-css follow, so one set of rules serves light and dark. Replaces the interpolated values of the entry "Provisional values until Swann's answer".
+- Decided by: Crash-- (CTO), [linagora/twake-docs#3](https://github.com/linagora/twake-docs/pull/3)
+- Why: a change of the palette in twake-css reaches Docs with the package, without copying values by hand. Resolved in a browser, every variable the sheet sets keeps its value within rounding, in light and dark, except `brand-950` and `gray-850`, 3 off on one channel (they were picked by hand before).
+- Scope: `public/twake-theme/theme.css`, the build step `scripts/copy-twake-css.mjs`, `useTwakeThemeScope`. `ramp.css` goes once twake-css exposes the steps of Primary in `vars.css`.
