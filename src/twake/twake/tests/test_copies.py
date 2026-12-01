@@ -95,6 +95,18 @@ def test_a_copy_that_fails_leaves_no_key(admin_client, doc, no_content):
     assert not DocumentGestures.objects.filter(copied_from=KEY).exists()
 
 
+def test_a_document_in_the_trash_is_no_source(admin_client, doc):
+    """Trashed, then copied in Drive before its pointer followed it: the copy
+    has no source, and the side service removes its file (twake-qa of 01/12,
+    MOV-21)."""
+    doc.soft_delete()
+
+    response = copy(admin_client, doc)
+
+    assert (response.status_code, response.json()["reason"]) == (404, "no_document")
+    assert not DocumentGestures.objects.filter(copied_from=KEY).exists()
+
+
 def test_a_person_who_cannot_read_is_refused(admin_client, doc):
     stranger = factories.UserFactory(sub="stranger")
     response = copy(admin_client, doc, sub=stranger.sub)
