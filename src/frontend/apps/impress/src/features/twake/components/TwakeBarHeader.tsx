@@ -8,6 +8,7 @@ import { I18n } from 'twake-i18n';
 
 import { gotoLogout, useAuth } from '@/features/auth';
 
+import { useCssColorTokens } from '../hooks/useCssColorTokens';
 import { useInstanceTheme } from '../hooks/useInstanceTheme';
 
 import { usePlatform } from './PlatformProvider';
@@ -34,7 +35,8 @@ const BarSpace = createGlobalStyle`
 const APP = {
   slug: 'docs',
   name: 'Docs',
-  icon: '/assets/icon-docs.svg',
+  icon: '/twake-theme/docs-icon.svg',
+  textIcon: '/twake-theme/docs-text.svg',
 };
 
 // The bar has its own locales; the host gives nothing more
@@ -60,6 +62,7 @@ export const TwakeBarHeader = () => {
   const { i18n } = useTranslation();
   const { pathname } = useRouter();
   const scheme = useInstanceTheme(sdk, status === 'ready');
+  useCssColorTokens(sdk !== null);
   const lang = (i18n.resolvedLanguage ?? i18n.language ?? 'en').split('-')[0];
 
   // The share page is framed by Drive, under the bar of Drive

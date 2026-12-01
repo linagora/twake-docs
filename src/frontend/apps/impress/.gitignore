@@ -40,3 +40,7 @@ service-worker.js
 # Font embedding
 public/assets/fonts/emoji/*
 !public/assets/fonts/emoji/fallback.png
+
+# Written from @linagora/twake-css by scripts/copy-twake-css.mjs
+public/twake-theme/vars.css
+public/twake-theme/ramp.css

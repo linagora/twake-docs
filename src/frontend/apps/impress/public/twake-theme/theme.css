@@ -1,0 +1,305 @@
+/*
+ * Docs in the look of Twake Workplace, served at /twake-theme/theme.css (/twake/ is
+ * kept for the admin routes of the twake app) and loaded
+ * through FRONTEND_CSS_URL. Every colour and shadow is a variable of
+ * @linagora/twake-css, copied next to this sheet at build time
+ * (scripts/copy-twake-css.mjs); radii from radius.ts, layout from
+ * Layout/Content.tsx of twake-mui.
+ *
+ * Every rule hangs on `data-twake-theme`, which the front puts on <html> in a
+ * Twake build only (NEXT_PUBLIC_TWAKE_PLATFORM): elsewhere the sheet does
+ * nothing. The front also names the scheme of Docs in `data-theme`, which the
+ * variables of twake-css follow: the same rules serve both schemes, and only
+ * the surfaces of the dark scheme hang on `.cunningham-theme--dark`.
+ */
+
+@import url('/twake-theme/vars.css');
+@import url('/twake-theme/ramp.css');
+
+html[data-twake-theme]:root {
+  /* Cunningham wants 19 steps where twake-css has 10: a step between two of
+     them is their midpoint */
+  --c--globals--colors--brand-050: var(--twake-docs-primary-50);
+  --c--globals--colors--brand-100: var(--twake-docs-primary-100);
+  --c--globals--colors--brand-150: color-mix(
+    in srgb,
+    var(--twake-docs-primary-100),
+    var(--twake-docs-primary-200)
+  );
+  --c--globals--colors--brand-200: var(--twake-docs-primary-200);
+  --c--globals--colors--brand-250: color-mix(
+    in srgb,
+    var(--twake-docs-primary-200),
+    var(--twake-docs-primary-300)
+  );
+  --c--globals--colors--brand-300: var(--twake-docs-primary-300);
+  --c--globals--colors--brand-350: color-mix(
+    in srgb,
+    var(--twake-docs-primary-300),
+    var(--twake-docs-primary-400)
+  );
+  --c--globals--colors--brand-400: var(--twake-docs-primary-400);
+  --c--globals--colors--brand-450: color-mix(
+    in srgb,
+    var(--twake-docs-primary-400),
+    var(--twake-docs-primary-500)
+  );
+  --c--globals--colors--brand-500: var(--twake-docs-primary-500);
+  --c--globals--colors--brand-550: color-mix(
+    in srgb,
+    var(--twake-docs-primary-500),
+    var(--twake-docs-primary-600)
+  );
+  --c--globals--colors--brand-600: var(--twake-docs-primary-600);
+  --c--globals--colors--brand-650: color-mix(
+    in srgb,
+    var(--twake-docs-primary-600),
+    var(--twake-docs-primary-700)
+  );
+  --c--globals--colors--brand-700: var(--twake-docs-primary-700);
+  --c--globals--colors--brand-750: color-mix(
+    in srgb,
+    var(--twake-docs-primary-700),
+    var(--twake-docs-primary-800)
+  );
+  --c--globals--colors--brand-800: var(--twake-docs-primary-800);
+  --c--globals--colors--brand-850: color-mix(
+    in srgb,
+    var(--twake-docs-primary-800),
+    var(--twake-docs-primary-900)
+  );
+  --c--globals--colors--brand-900: var(--twake-docs-primary-900);
+
+  /* Past the last step: towards black */
+  --c--globals--colors--brand-950: color-mix(
+    in srgb,
+    var(--twake-docs-primary-900) 60%,
+    var(--twake-palette-common-black)
+  );
+  --c--globals--colors--logo-1-light: var(--twake-docs-primary-600);
+  --c--globals--colors--logo-2-light: var(--twake-docs-primary-600);
+  --c--globals--colors--logo-1-dark: var(--twake-docs-primary-400);
+  --c--globals--colors--logo-2-dark: var(--twake-docs-primary-400);
+
+  /* Grey of twake-css, A400 and A900 for the darkest steps */
+  --c--globals--colors--gray-025: var(--twake-palette-grey-50);
+  --c--globals--colors--gray-050: var(--twake-palette-grey-100);
+  --c--globals--colors--gray-100: var(--twake-palette-grey-200);
+  --c--globals--colors--gray-150: var(--twake-palette-grey-300);
+  --c--globals--colors--gray-200: color-mix(
+    in srgb,
+    var(--twake-palette-grey-300),
+    var(--twake-palette-grey-400)
+  );
+  --c--globals--colors--gray-250: var(--twake-palette-grey-400);
+  --c--globals--colors--gray-300: color-mix(
+    in srgb,
+    var(--twake-palette-grey-400),
+    var(--twake-palette-grey-500)
+  );
+  --c--globals--colors--gray-350: var(--twake-palette-grey-500);
+  --c--globals--colors--gray-400: color-mix(
+    in srgb,
+    var(--twake-palette-grey-500),
+    var(--twake-palette-grey-600)
+  );
+  --c--globals--colors--gray-450: var(--twake-palette-grey-600);
+  --c--globals--colors--gray-500: color-mix(
+    in srgb,
+    var(--twake-palette-grey-600),
+    var(--twake-palette-grey-700)
+  );
+  --c--globals--colors--gray-550: var(--twake-palette-grey-700);
+  --c--globals--colors--gray-600: color-mix(
+    in srgb,
+    var(--twake-palette-grey-700),
+    var(--twake-palette-grey-800)
+  );
+  --c--globals--colors--gray-650: var(--twake-palette-grey-800);
+  --c--globals--colors--gray-700: color-mix(
+    in srgb,
+    var(--twake-palette-grey-800),
+    var(--twake-palette-grey-900)
+  );
+  --c--globals--colors--gray-750: var(--twake-palette-grey-900);
+  --c--globals--colors--gray-800: var(--twake-palette-grey-A400);
+  --c--globals--colors--gray-850: color-mix(
+    in srgb,
+    var(--twake-palette-grey-A400),
+    var(--twake-palette-grey-A900)
+  );
+  --c--globals--colors--gray-900: var(--twake-palette-grey-A900);
+
+  /* radius.ts: buttons and badges are pills, a paper is 6px (shape) */
+  --c--components--button--border-radius: 100px;
+  --c--components--button--border-radius--active: 100px;
+  --c--components--button--border-radius--focus: 100px;
+  --c--components--badge--border-radius: 100px;
+  --c--components--modal--border-radius: 6px;
+  --c--components--tooltip--border-radius: 4px;
+
+  /* A dialog has the elevation 24 */
+  --c--components--modal--box-shadow: var(--twake-shadows-24);
+  --c--components--modal--background-color: var(
+    --twake-palette-background-paper
+  );
+
+  /* The roles: their variables follow data-theme */
+  --c--contextuals--background--semantic--brand--primary: var(
+    --twake-palette-primary-main
+  );
+  --c--contextuals--background--semantic--brand--primary-hover: var(
+    --twake-palette-primary-dark
+  );
+  --c--contextuals--content--semantic--brand--primary: var(
+    --twake-palette-primary-main
+  );
+  --c--contextuals--content--semantic--neutral--primary: var(
+    --twake-palette-text-primary
+  );
+  --c--contextuals--content--semantic--neutral--secondary: var(
+    --twake-palette-text-secondary
+  );
+  --c--contextuals--border--surface--primary: var(--twake-palette-divider);
+}
+
+html[data-twake-theme].cunningham-theme--dark {
+  --c--contextuals--background--surface--primary: var(
+    --twake-palette-background-paper
+  );
+  --c--contextuals--background--surface--secondary: var(
+    --twake-palette-background-default
+  );
+  --c--contextuals--background--surface--tertiary: var(
+    --twake-palette-background-default
+  );
+  --c--contextuals--content--semantic--brand--on-brand: var(
+    --twake-palette-primary-contrastText
+  );
+}
+
+/* Layout/Content.tsx: the page in background.default, the content a paper
+   card 16px from the edges, flat under 1024px */
+html[data-twake-theme] .--docs--main-layout {
+  background: var(--twake-palette-background-default);
+}
+
+/* Under 1024px the panel is docked or a drawer over the content: it keeps
+   its own background */
+@media (width >= 1024px) {
+  html[data-twake-theme] .--docs--left-panel {
+    background: transparent;
+    border-right: none;
+  }
+
+  html[data-twake-theme] .--docs--main-layout [id='mainContent'] {
+    height: calc(100dvh - var(--twake-bar-height, 0px) - 32px);
+    margin: 16px 16px 16px 0;
+    border-radius: 16px;
+    background: var(--twake-palette-background-paper);
+  }
+}
+
+/* Under the Twake bar, the bar names the app: no second logo, and the
+   panel has no rules of its own, as the navigation of Drive. On phones the
+   row of the logo also holds the close button of the drawer: it stays */
+html[data-twake-theme]
+  body:has(#twake-bar)
+  .--docs--left-panel-header
+  .--docs--header-logo-link {
+  display: none;
+}
+
+html[data-twake-theme]
+  body:has(#twake-bar)
+  .--docs--left-panel-header
+  > :has(> .--docs--header-logo-link):not(:has(button)) {
+  display: none;
+}
+
+html[data-twake-theme] .--docs--left-panel-header > *,
+html[data-twake-theme] .--docs--footer-actions {
+  border-color: transparent;
+}
+
+/* The editor is always given the light scheme of BlockNote: its variables
+   follow the Cunningham ones instead, in both schemes */
+html[data-twake-theme] .bn-root.bn-container.bn-mantine {
+  --bn-colors-editor-background: var(
+    --c--contextuals--background--surface--primary
+  );
+  --bn-colors-editor-text: var(
+    --c--contextuals--content--semantic--neutral--primary
+  );
+  --bn-colors-menu-background: var(--twake-palette-background-paper);
+  --bn-colors-menu-text: var(
+    --c--contextuals--content--semantic--neutral--primary
+  );
+  --bn-colors-tooltip-background: var(
+    --c--contextuals--background--semantic--neutral--primary
+  );
+  --bn-colors-tooltip-text: var(
+    --c--contextuals--content--semantic--neutral--on-neutral
+  );
+  --bn-colors-hovered-background: var(--twake-palette-action-hover);
+  --bn-colors-hovered-text: var(
+    --c--contextuals--content--semantic--neutral--primary
+  );
+  --bn-colors-selected-background: var(--twake-palette-action-selected);
+  --bn-colors-selected-text: var(
+    --c--contextuals--content--semantic--neutral--primary
+  );
+  --bn-colors-border: var(--twake-palette-divider);
+  --bn-colors-shadow: var(--twake-palette-divider);
+  --bn-colors-side-menu: var(
+    --c--contextuals--content--semantic--neutral--tertiary
+  );
+}
+
+/* The bar over a document fades from a hard-coded white */
+html[data-twake-theme] .--docs--floating-bar::before {
+  background: linear-gradient(
+    180deg,
+    var(--c--contextuals--background--surface--primary) 0%,
+    transparent 100%
+  );
+}
+
+/* The quick search of the share dialog paints itself white */
+html[data-twake-theme] .quick-search-container [cmdk-root],
+html[data-twake-theme] .quick-search-container [cmdk-input] {
+  background: transparent;
+}
+
+/* The New button sets its radius inline, split when its menu is there */
+html[data-twake-theme] [data-testid='new-doc-button'] {
+  border-radius: 100px !important;
+}
+
+html[data-twake-theme]
+  [data-testid='new-doc-button']:has(+ .c__dropdown-menu-trigger) {
+  border-radius: 100px 0 0 100px !important;
+}
+
+html[data-twake-theme]
+  [data-testid='new-doc-button']
+  + .c__dropdown-menu-trigger
+  button {
+  border-radius: 0 100px 100px 0 !important;
+}
+
+/* Menus: a paper of elevation 8 */
+html[data-twake-theme] .--docs--drop-button-popover {
+  border-radius: 6px;
+  box-shadow: var(--twake-shadows-8);
+}
+
+/* The header of phones animates the logo of Docs (a Lottie file, not
+   configurable): the icon of the theme takes its place */
+html[data-twake-theme] div:has(> canvas[aria-label='Docs animated icon']) {
+  background: url('/twake-theme/docs-icon.svg') center / contain no-repeat;
+}
+
+html[data-twake-theme] canvas[aria-label='Docs animated icon'] {
+  visibility: hidden;
+}
