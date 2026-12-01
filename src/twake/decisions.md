@@ -45,3 +45,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (orchestrator), to be confirmed by Crash-- (CTO)
 - Why: a drive gets a document from its creation there, or from a move its people are judged for, and from nothing else.
 - Scope: the admin route of the grants. The grants of groups and the moves are unchanged.
+
+## 2026-12-01, [Infra] Releases are tagged after the upstream version of Docs
+
+- Decision: a release tag is `v<upstream Docs version>-twake.<n>`, for example `v6.0.4-twake.1`. `n` starts at 1 for each upstream version.
+- Decided by: Crash-- (CTO)
+- Why: the tag says which Docs the images carry, and never takes the name of an upstream tag.
+- Scope: the `Twake` workflow publishes `twake-docs-backend` and `twake-docs-frontend` under the tag name.
+
+## 2026-12-01, [Tech] Next.js follows the upstream version
+
+- Decision: the front keeps the Next.js version of the upstream Docs it is based on (16.4.3 for v6.0.4). It moves up with the rebase on the next Docs version, not on its own.
+- Decided by: Crash-- (CTO)
+- Why: the front stays the upstream front plus the Twake layer, so each rebase on Docs stays small.
+- Scope: `src/frontend`. Local builds keep `__NEXT_AGENT_UPGRADE=security`: it only turns on the upgrade check of Next.js during the build and leaves the output unchanged. The CI does not set it.
