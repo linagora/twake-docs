@@ -1,10 +1,12 @@
 """Request-scoped pieces the signal receivers cannot see."""
 
+import io
 import json
 import uuid
 
 from django.db import transaction
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse, QueryDict
+from django.http.multipartparser import MultiPartParser, MultiPartParserError
 
 from rest_framework import exceptions
 from rest_framework.authentication import SessionAuthentication
@@ -153,28 +155,26 @@ class RoleHeldByGrantMiddleware:
         self.get_response = get_response
 
     def process_view(self, request, view_func, view_args, view_kwargs):
-        """Her own role, when her rights come from a grant: refused, her access
-        follows the grant (Crash--, 01/12)."""
+        """Her own role, or an access of her own, when her rights come from a
+        grant: refused, her access follows the grant (Crash--, 01/12)."""
         match = request.resolver_match
         user = getattr(request, "user", None)
-        if (
-            request.method != "PATCH"
-            or match is None
-            or match.url_name != "document_accesses-detail"
-            or user is None
-            or not user.is_authenticated
-        ):
+        if match is None or user is None or not user.is_authenticated:
             return None
-        access = (
-            models.DocumentAccess.objects.filter(
+        if request.method == "PATCH" and match.url_name == "document_accesses-detail":
+            own = models.DocumentAccess.objects.filter(
                 pk=view_kwargs.get("pk"),
                 document_id=view_kwargs.get("resource_id"),
                 user=user,
-            )
-            .select_related("document")
-            .first()
-        )
-        if access is not None and views.own_role_from_grant(user, access.document):
+            ).exists()
+        elif request.method == "POST" and match.url_name == "document_accesses-list":
+            own = str(body_field(request, "user_id") or "") == str(user.pk)
+        else:
+            return None
+        document = models.Document.objects.filter(
+            pk=view_kwargs.get("resource_id")
+        ).first()
+        if own and document is not None and views.own_role_from_grant(user, document):
             return JsonResponse({"code": "own_role_from_grant"}, status=403)
         return None
 
@@ -182,13 +182,8 @@ class RoleHeldByGrantMiddleware:
         # The role asked, read before Docs writes it: a recompute in between
         # would put the role of the grant in its place
         asked = None
-        if request.method == "PATCH" and request.path.rstrip("/").count(
-            "/accesses/"
-        ):
-            try:
-                asked = json.loads(request.body or b"{}").get("role")
-            except ValueError, AttributeError:
-                asked = None
+        if request.method == "PATCH" and "/accesses/" in request.path:
+            asked = body_field(request, "role")
         response = self.get_response(request)
         match = request.resolver_match
         if (
@@ -201,6 +196,26 @@ class RoleHeldByGrantMiddleware:
                 match.kwargs.get("pk"), match.kwargs.get("resource_id"), asked
             )
         return response
+
+
+def body_field(request, name):
+    """A field of the body, in JSON or as a form, read before the view: Django
+    keeps the body, which the view reads again."""
+    raw = request.body
+    try:
+        if request.content_type == "application/json":
+            data = json.loads(raw or b"{}")
+        elif request.content_type == "multipart/form-data":
+            data, _ = MultiPartParser(
+                request.META, io.BytesIO(raw), request.upload_handlers, request.encoding
+            ).parse()
+        elif request.content_type == "application/x-www-form-urlencoded":
+            data = QueryDict(raw, encoding=request.encoding)
+        else:
+            return None
+        return data.get(name) if hasattr(data, "get") else None
+    except (ValueError, MultiPartParserError):
+        return None
 
 
 def hold_direct_role(access_id, document_id, role):

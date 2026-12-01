@@ -234,19 +234,20 @@ def share_by_email(request, document_id):
 
 
 def own_role_from_grant(user, document):
-    """Whether the rights of a person on a document come from a grant, with no
-    direct role of administrator or owner: her access follows the grant, she
-    does not give herself a direct role (Crash--, 01/12)."""
-    managed = (
-        ManagedAccess.objects.filter(access__document=document, access__user=user)
-        .only("previous_role")
-        .first()
-    )
-    return (
-        managed is not None
-        and managed.previous_role not in PRIVILEGED_ROLES
-        and wanted_accesses(document).get((user.email or "").lower()) is not None
-    )
+    """Whether the rights of a person on a document come from a grant, on it or
+    on one of its parents, with no direct role of administrator or owner at any
+    level: her access follows the grant, she does not give herself a direct
+    role, there nor on a subpage (Crash--, 01/12)."""
+    held = False
+    for access in models.DocumentAccess.objects.filter(
+        document__path__in=document.get_self_and_ancestors_paths(), user=user
+    ).select_related("twake_managed"):
+        managed = getattr(access, "twake_managed", None)
+        direct = access.role if managed is None else managed.previous_role
+        if direct in PRIVILEGED_ROLES:
+            return False
+        held = held or managed is not None
+    return held
 
 
 def fresh_invitation(email, document, defaults):
