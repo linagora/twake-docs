@@ -1441,6 +1441,37 @@ def put_source_members(request):
     return Response({"documents": documents})
 
 
+@admin_route(["POST"])
+def recompute_grants(request):
+    """
+    The night pass: bring the managed accesses of a batch of documents with
+    grants back to what their grants give, without the sharing e-mail. An
+    unchanged list of members does not recompute, so an access removed outside
+    the grants comes back here. Each document is its own transaction; `next`
+    is the id to start the next batch after, null at the end.
+    """
+    serializer = serializers.RecomputeSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    after, limit = serializer.validated_data.get("after"), serializer.validated_data["limit"]
+    documents = Grant.objects.order_by("document_id").values_list("document_id", flat=True).distinct()
+    if after:
+        documents = documents.filter(document_id__gt=after)
+    batch = list(documents[:limit])
+    restored = removed = 0
+    for document in models.Document.objects.filter(pk__in=batch):
+        report = recompute_accesses(document, notify=False)
+        restored += len(report["created"]) + len(report["updated"])
+        removed += len(report["removed"])
+    return Response(
+        {
+            "documents": len(batch),
+            "restored": restored,
+            "removed": removed,
+            "next": str(batch[-1]) if len(batch) == limit else None,
+        }
+    )
+
+
 @admin_route(["POST", "PUT"])
 def source_members(request):
     """People added to or removed from a group or a drive, on every grant of
