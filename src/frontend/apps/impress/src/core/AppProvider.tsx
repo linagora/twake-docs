@@ -3,15 +3,24 @@ import {
   QueryClient,
   QueryClientProvider,
 } from '@tanstack/react-query';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
 import { useEffect } from 'react';
 
 import { Auth, KEY_AUTH, setAuthUrl } from '@/features/auth';
+import { PlatformProvider, isTwakePlatform } from '@/features/twake';
 import { useRouteChangeCompleteFocus } from '@/hooks/useRouteChangeCompleteFocus';
 import { useResponsiveStore } from '@/stores/';
 
 import { ConfigProvider } from './config/';
 import { ThemeProvider } from './config/ThemeProvider';
+
+// Keeps MUI and the Twake bar out of the bundle of a Docs outside Twake
+const TwakeBarHeader = dynamic(() =>
+  import('@/features/twake/components/TwakeBarHeader').then((mod) => ({
+    default: mod.TwakeBarHeader,
+  })),
+);
 
 export const DEFAULT_QUERY_RETRY = 1;
 
@@ -74,7 +83,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <ConfigProvider>
-          <Auth>{children}</Auth>
+          <Auth>
+            <PlatformProvider>
+              {isTwakePlatform() && <TwakeBarHeader />}
+              {children}
+            </PlatformProvider>
+          </Auth>
         </ConfigProvider>
       </ThemeProvider>
     </QueryClientProvider>

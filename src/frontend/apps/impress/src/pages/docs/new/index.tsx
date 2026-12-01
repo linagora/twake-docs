@@ -14,6 +14,12 @@ import {
 } from '@/features/docs/doc-management';
 import { useUpdateDocLink } from '@/features/docs/doc-share/api/useUpdateDocLink';
 import { useSkeletonStore } from '@/features/skeletons';
+import {
+  isTwakePlatform,
+  refreshURLOf,
+  useCreatePlacedDoc,
+  useTwakeSession,
+} from '@/features/twake';
 import { MainLayout } from '@/layouts';
 import { NextPageWithLayout } from '@/types/next';
 
@@ -22,12 +28,24 @@ const Page: NextPageWithLayout = () => {
   const { setIsSkeletonVisible } = useSkeletonStore();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const linkReach = searchParams.get('link-reach');
-  const linkRole = searchParams.get('link-role');
+  // On the platform the reach of a link is a choice of its owner, never of
+  // whoever wrote the address (LNK-05)
+  const linkReach = isTwakePlatform() ? null : searchParams.get('link-reach');
+  const linkRole = isTwakePlatform() ? null : searchParams.get('link-role');
   const title = searchParams.get('title');
+  // From Drive: the instance and folder where the pointer of the document goes
+  const instance = searchParams.get('instance');
+  const dirId = searchParams.get('dir_id');
   const { authenticated } = useAuth();
+  // An expired id token sends the page to the SSO: creating before that would
+  // create the document again on the way back
+  const { status, fetchStatus, error } = useTwakeSession(authenticated);
+  const sessionSettled =
+    (status !== 'pending' || fetchStatus === 'idle') && !refreshURLOf(error);
 
   const { mutateAsync: createDocAsync, data: doc } = useCreateDoc();
+  const { mutateAsync: createPlacedDocAsync, data: placedDoc } =
+    useCreatePlacedDoc();
 
   const { mutateAsync: updateDocLinkAsync } = useUpdateDocLink();
 
@@ -43,7 +61,7 @@ const Page: NextPageWithLayout = () => {
   }, [setIsSkeletonVisible]);
 
   useEffect(() => {
-    if (doc) {
+    if (doc || placedDoc) {
       return;
     }
     if (!authenticated) {
@@ -51,10 +69,19 @@ const Page: NextPageWithLayout = () => {
       window.location.replace(LOGIN_URL);
       return;
     }
+    if (!sessionSettled) {
+      return;
+    }
 
-    createDocAsync({
-      title: title || undefined,
-    })
+    const create =
+      instance && dirId
+        ? createPlacedDocAsync({
+            placement: { instance, dir_id: dirId },
+            title: title || undefined,
+          })
+        : createDocAsync({ title: title || undefined });
+
+    create
       .then((createdDoc) => {
         if ((linkReach && linkRole) || linkReach) {
           updateDocLinkAsync({
@@ -90,10 +117,15 @@ const Page: NextPageWithLayout = () => {
   }, [
     authenticated,
     createDocAsync,
+    createPlacedDocAsync,
+    dirId,
     doc,
+    instance,
     linkReach,
+    placedDoc,
     linkRole,
     redirectToDoc,
+    sessionSettled,
     title,
     updateDocLinkAsync,
   ]);
