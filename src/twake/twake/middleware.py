@@ -155,8 +155,9 @@ class RoleHeldByGrantMiddleware:
         self.get_response = get_response
 
     def process_view(self, request, view_func, view_args, view_kwargs):
-        """Her own role, or an access of her own, when her rights come from a
-        grant: refused, her access follows the grant (Crash--, 01/12)."""
+        """Her own role, an access of her own or the move of a page, when her
+        rights come from a grant: refused, her access follows the grant
+        (Crash--, 01/12)."""
         match = request.resolver_match
         user = getattr(request, "user", None)
         if match is None or user is None or not user.is_authenticated:
@@ -169,10 +170,14 @@ class RoleHeldByGrantMiddleware:
             ).exists()
         elif request.method == "POST" and match.url_name == "document_accesses-list":
             own = str(body_field(request, "user_id") or "") == str(user.pk)
+        elif request.method == "POST" and match.url_name == "documents-move":
+            # Moved under her own document, the page would stay hers without
+            # the grant (review v11)
+            own = True
         else:
             return None
         document = models.Document.objects.filter(
-            pk=view_kwargs.get("resource_id")
+            pk=view_kwargs.get("resource_id") or view_kwargs.get("pk")
         ).first()
         if own and document is not None and views.own_role_from_grant(user, document):
             return JsonResponse({"code": "own_role_from_grant"}, status=403)
