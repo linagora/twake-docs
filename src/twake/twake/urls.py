@@ -71,6 +71,7 @@ urlpatterns = [
     ),
     path("twake/grants/", views.admin_grants, name="twake-admin-grants"),
     path("twake/grants/members/", views.source_members, name="twake-admin-members"),
+    path("twake/grants/recompute/", views.recompute_grants, name="twake-admin-recompute"),
     path(
         "twake/grants/<uuid:grant_id>/members/",
         views.grant_members,

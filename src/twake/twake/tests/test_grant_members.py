@@ -331,6 +331,55 @@ def test_a_new_grant_takes_the_list_even_with_no_member(admin_client, drive):
     assert drive.members_as_of is not None
 
 
+def recompute(client, after=None, limit=200):
+    return client.post(
+        "/twake/grants/recompute/",
+        {"after": after, "limit": limit},
+        format="json",
+    )
+
+
+def test_the_night_gives_back_an_access_removed_outside_the_grants(
+    admin_client, drive, bob_user
+):
+    """An unchanged list no longer recomputes: the night does, without an e-mail."""
+    put_source(admin_client, T0, [BOB])
+    models.DocumentAccess.objects.filter(user=bob_user).delete()
+    put_source(admin_client, T1, [BOB])
+    assert role_of(bob_user, drive.document) is None
+    sent = len(mail.outbox)
+
+    response = recompute(admin_client)
+
+    assert response.status_code == 200
+    assert response.json() == {"documents": 1, "restored": 1, "removed": 0, "next": None}
+    assert role_of(bob_user, drive.document) == "editor"
+    assert len(mail.outbox) == sent
+
+
+def test_the_night_goes_through_the_documents_with_grants_by_batches(
+    admin_client, alice, drive
+):
+    other = drive_on(alice, "Other")
+    factories.DocumentFactory(title="No grant", users=[(alice, "owner")])
+    first, second = sorted([str(drive.document_id), str(other.document_id)])
+
+    page = recompute(admin_client, limit=1).json()
+    assert (page["documents"], page["next"]) == (1, first)
+    page = recompute(admin_client, after=first, limit=1).json()
+    assert (page["documents"], page["next"]) == (1, second)
+    page = recompute(admin_client, after=second, limit=1).json()
+    assert (page["documents"], page["next"]) == (0, None)
+
+
+def test_a_batch_of_the_night_is_bounded(admin_client):
+    assert recompute(admin_client, limit=201).status_code == 400
+
+
+def test_the_night_route_needs_the_service_token(session_client):
+    assert recompute(session_client).status_code in (401, 403)
+
+
 def test_the_member_count_of_the_grant_follows_the_members(
     admin_client, group, bob_user, erin_user
 ):

@@ -28,6 +28,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-01, [Architecture] The state of a drive is given once for all its grants
 
 - Decision: the side service gives the complete list of the members of a drive in one call, `PUT /twake/grants/members/`, for every grant of that drive. A grant whose members the list does not change only takes the date of the list (`members_as_of`), without recomputing the accesses of its document; the others are written as by `PUT /twake/grants/{id}/members/`, and only they are reported.
-- Decided by: Crash-- (CTO), on a measure of docs-drive (a drive of 142 documents took 35 s per state)
+- Decided by: agent (orchestrator), to be confirmed by Crash-- (CTO), on a measure of docs-drive (a drive of 146 documents took 36 s per state)
 - Why: a state of a drive comes on every change of the drive and every night; its cost now follows the documents whose members change, not every document of the drive.
-- Scope: an unchanged list no longer recomputes the accesses of the documents of the drive: an access that drifted from its grant without a change of members waits for the next change of those members.
+- Scope: an unchanged list no longer recomputes the accesses of the documents of the drive; the night pass does (next entry).
+
+## 2026-12-01, [Architecture] The night pass recomputes the accesses of every document with grants
+
+- Decision: after asking the state of every drive, the night pass of the side service calls `POST /twake/grants/recompute/` by batches of at most 200 documents, each document in its own transaction, until `next` is null. The accesses are brought back to what the grants give, without the sharing e-mail, and the pass logs how many were restored and removed.
+- Decided by: agent (orchestrator), to be confirmed by Crash-- (CTO)
+- Why: an access removed or changed outside the grants comes back within a night, though an unchanged list of members no longer recomputes.
+- Scope: the time of the pass is bounded by `activeDeadlineSeconds` of its CronJob (3600 s in the chart); a batch is the batch size of the side service.

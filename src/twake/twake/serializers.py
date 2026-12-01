@@ -206,6 +206,14 @@ class SourceMemberListSerializer(serializers.Serializer):
     members = MemberSerializer(many=True)
 
 
+class RecomputeSerializer(serializers.Serializer):
+    """`POST /twake/grants/recompute/`: a batch of the documents with grants,
+    after a document id."""
+
+    after = serializers.UUIDField(required=False, allow_null=True)
+    limit = serializers.IntegerField(min_value=1, max_value=200, default=200)
+
+
 class ManagedAccessItemSerializer(serializers.Serializer):
     """One member a grant gives access to."""
 
