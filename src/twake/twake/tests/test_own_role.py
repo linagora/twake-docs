@@ -158,3 +158,46 @@ def test_a_role_set_as_a_form_is_held_too(alice, bob):
     assert response.status_code == 200, response.content
     views.recompute_accesses(doc, notify=False)
     assert models.DocumentAccess.objects.get(pk=access.pk).role == "administrator"
+
+
+# Crash-- (CTO), 01/12: the decision covers moving a page under one's own
+# document too (review v11)
+
+
+def move(user, page, target):
+    return client_of(user).post(
+        f"{API}documents/{page.pk}/move/",
+        {"target_document_id": str(target.pk), "position": "first-child"},
+        format="json",
+    )
+
+
+def test_an_admin_by_grant_does_not_take_a_subpage_under_her_own_document(
+    tree, alice, bob
+):
+    parent, child, grant = tree
+    mine = factories.DocumentFactory(title="Mine", users=[(bob, "owner")])
+
+    response = move(bob, child, mine)
+
+    assert (response.status_code, response.json()["code"]) == (
+        403,
+        "own_role_from_grant",
+    )
+    child.refresh_from_db()
+    assert child.get_parent() == parent
+    grant.members.update(removed=True)
+    views.recompute_accesses(parent, notify=False)
+    assert child.get_role(alice) == "owner"
+
+
+def test_a_direct_admin_still_moves_a_subpage(alice, bob):
+    parent = factories.DocumentFactory(
+        title="P", users=[(alice, "owner"), (bob, "administrator")]
+    )
+    child = factories.DocumentFactory(parent=parent, title="C")
+    mine = factories.DocumentFactory(title="Mine", users=[(bob, "owner")])
+
+    response = move(bob, child, mine)
+
+    assert response.status_code == 200, response.content
