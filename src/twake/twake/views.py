@@ -747,7 +747,8 @@ def copy_document(request, document_id):
     if (response := known(user)) is not None:
         return response
     source = models.Document.objects.filter(pk=document_id).first()
-    if source is None:
+    # A document in the trash is no source: its copy would open it (MOV-21)
+    if source is None or source.deleted_at or source.ancestors_deleted_at:
         return not_applied(status.HTTP_404_NOT_FOUND, "no_document")
     if not source.get_abilities(user)["duplicate"]:
         return not_applied(status.HTTP_403_FORBIDDEN, "forbidden")
