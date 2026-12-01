@@ -1,7 +1,9 @@
 """URLs of the Twake image: the upstream ones plus the twake routes."""
 
+import re
+
 from django.conf import settings
-from django.urls import path
+from django.urls import path, re_path
 
 from impress.urls import urlpatterns as impress_urlpatterns
 
@@ -75,9 +77,10 @@ urlpatterns = [
         name="twake-admin-grant-members",
     ),
     path("twake/grants/<uuid:grant_id>/", views.admin_grant, name="twake-admin-grant"),
-    # Before the routes of Docs: its user search reaches every organisation
-    path(
-        f"api/{settings.API_VERSION}/users/",
+    # Before the routes of Docs: its user search reaches every organisation.
+    # Every form its router takes: with or without the slash, with a format
+    re_path(
+        rf"^api/{re.escape(settings.API_VERSION)}/users(?:\.[a-z0-9]+)?/?$",
         views.no_user_search,
         name="twake-no-user-search",
     ),

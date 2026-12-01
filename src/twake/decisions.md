@@ -17,3 +17,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Crash-- (CTO)
 - Why: a role written on her own line would outlive the grant, and so the drive or the group, that gave her the right to write it.
 - Scope: `PATCH /api/v1.0/documents/{id}/accesses/{id}/` on her own access, `POST /api/v1.0/documents/{id}/accesses/` for herself and `POST /api/v1.0/twake/documents/{id}/accesses/` to her own e-mail, on the document and its subpages: a role from a grant at any level of the tree, with no direct role of administrator or owner at any level, is refused. The move of such a page (`POST /api/v1.0/documents/{id}/move/`) is refused too when it leaves the tree of the document the grant is on: moved under her own document, another drive or her root, the page would stay hers after the grant. A move that stays in that tree is allowed, she tidies the drive (extended by Crash-- (CTO), 01/12).
+
+## 2026-12-01, [Product] Sharing reaches other organisations, finding people does not
+
+- Decision: a document is shared by e-mail with anyone, in any organisation, and anyone who knows the address of a document may ask for access to it. Docs suggests no person of another organisation: its user search (`GET /api/v1.0/users/`, in every form of its router) answers an empty list, and the share dialog suggests people from the contacts of the Workplace only.
+- Decided by: Crash-- (CTO)
+- Why: one Docs serves every organisation. Knowing an address is enough to share or to ask, as with an e-mail; a search across organisations would list people one does not know.
+- Scope: the user search of Docs is closed by the twake app, without a change to Docs. Invitations and access requests are left as Docs makes them.

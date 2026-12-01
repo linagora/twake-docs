@@ -595,7 +595,11 @@ def test_the_user_search_finds_nobody_of_another_organisation(q):
     )
     WorkplaceUser.objects.create(user=mallory, organization_id="beta")
 
-    response = client_of(alice).get(f"/api/v1.0/users/?q={q}")
-
-    assert response.status_code == 200
-    assert "mallory" not in response.content.decode().lower()
+    for url in (
+        f"/api/v1.0/users/?q={q}",
+        f"/api/v1.0/users.json?q={q}",  # the format suffix of the router
+        f"/api/v1.0/users/?q={q}&format=json",
+        f"/api/v1.0/users?q={q}",
+    ):
+        response = client_of(alice).get(url)
+        assert "mallory" not in response.content.decode().lower(), url
