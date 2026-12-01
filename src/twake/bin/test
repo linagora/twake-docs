@@ -3,6 +3,19 @@
 # to pytest.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [ ! -d .local/mail-templates ]; then
+  docker build -q --target mail-builder -t twake-docs-mail-builder ../.. >/dev/null
+  mkdir -p .local
+  id=$(docker create twake-docs-mail-builder)
+  docker cp "$id:/mail/backend/core/templates/mail" .local/mail-templates
+  docker rm "$id" >/dev/null
+fi
+if [ ! -f .local/jwt/private.pem ]; then
+  mkdir -p .local/jwt
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out .local/jwt/private.pem 2>/dev/null
+  # A throwaway test key, readable by the uid of the container.
+  chmod 644 .local/jwt/private.pem
+fi
 cmd=(pytest twake -q --no-cov -p no:cacheprovider "$@")
 docker compose -f docker-compose.test.yml run --rm --build test "${cmd[@]}"
 status=$?

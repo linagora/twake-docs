@@ -17,6 +17,11 @@ services:
 
   test:
     image: docs-drive/impress-backend-dev:v6.0.4
+    build:
+      context: ../..
+      target: backend-development
+      args:
+        DOCKER_USER: "1000"
     user: "1000"
     working_dir: /app
     environment:
