@@ -10,3 +10,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Crash-- (CTO)
 - Why: a member of both drives keeps her access, without a cut nor a second sharing e-mail, also when the drive entered holds no other document yet.
 - Scope: `POST /twake/documents/{id}/gestures/apply/`, field `move`. A list older than the one the grant has changes nothing, as for `PUT /twake/grants/{id}/members/`.
+
+## 2026-12-01, [Product] An administrator through a grant does not give herself a direct role
+
+- Decision: a person whose rights on a document come from a group or a drive, with no direct role of administrator or owner, cannot set her own role, neither through the access route of Docs nor by sharing the document with herself: Docs answers 403 `own_role_from_grant`. Her access follows the grant. A direct administrator still sets her own role.
+- Decided by: Crash-- (CTO)
+- Why: a role written on her own line would outlive the grant, and so the drive or the group, that gave her the right to write it.
+- Scope: `PATCH /api/v1.0/documents/{id}/accesses/{id}/` on her own access, `POST /api/v1.0/twake/documents/{id}/accesses/` to her own e-mail.

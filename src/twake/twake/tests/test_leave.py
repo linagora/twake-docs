@@ -1,6 +1,8 @@
 """Leaving a document a grant gives (MBR-11, MBR-12): the next recompute of the
 grant would give it back, so Docs refuses, and names the group or the drive."""
 
+from unittest import mock
+
 from django.utils import timezone
 
 import pytest
@@ -8,7 +10,7 @@ from rest_framework.test import APIClient
 
 from core import factories, models
 
-from twake import views
+from twake import middleware, views
 from twake.models import Grant, GrantMember, ManagedAccess
 
 pytestmark = pytest.mark.django_db
@@ -221,3 +223,106 @@ def test_a_role_change_refused_by_docs_changes_nothing(plan, team, bob):
     assert response.status_code == 403
     assert models.DocumentAccess.objects.get(pk=access.pk).role == "administrator"
     assert ManagedAccess.objects.get(access=access).previous_role == "administrator"
+
+
+def test_a_refused_role_change_leaves_a_lower_direct_role_as_it_is(plan, team, bob):
+    """Reader by hand, editor through the drive: a refused change must not
+    make the role of the drive, nor the one asked, the direct role."""
+    access = held(plan, bob, previous="reader")
+    carol = factories.UserFactory()
+    models.DocumentAccess.objects.create(document=plan, user=carol, role="reader")
+
+    response = set_role(carol, plan, access, "administrator")
+
+    assert response.status_code == 403
+    assert ManagedAccess.objects.get(access=access).previous_role == "reader"
+    team.members.update(removed=True)
+    views.recompute_accesses(plan, notify=False)
+    assert models.DocumentAccess.objects.get(pk=access.pk).role == "reader"
+
+
+def test_a_line_of_the_drive_made_owner_stays_owner(plan, team, alice, bob):
+    """Editor through the drive only, made owner in the dialog: the access is
+    direct from now on, a recompute does not take it away (review of
+    61a873969, A1)."""
+    access = held(plan, bob)
+
+    response = set_role(alice, plan, access, "owner")
+
+    assert response.status_code == 200, response.content
+    assert not ManagedAccess.objects.filter(access=access).exists()
+    views.recompute_accesses(plan, notify=False)
+    team.members.update(removed=True)
+    views.recompute_accesses(plan, notify=False)
+    assert models.DocumentAccess.objects.get(pk=access.pk).role == "owner"
+
+
+def test_the_direct_role_is_the_one_asked_even_if_a_recompute_runs_meanwhile(
+    plan, team, alice, bob
+):
+    """The role is read from the request: a recompute between the write of
+    Docs and this one would have the role of the drive taken for it."""
+    access = held(plan, bob, previous="administrator")
+    models.DocumentAccess.objects.filter(pk=access.pk).update(role="administrator")
+    real = middleware.hold_direct_role
+
+    def recompute_first(*args):
+        models.DocumentAccess.objects.filter(pk=access.pk).update(role="editor")
+        return real(*args)
+
+    with mock.patch.object(middleware, "hold_direct_role", side_effect=recompute_first):
+        response = set_role(alice, plan, access, "reader")
+
+    assert response.status_code == 200, response.content
+    assert ManagedAccess.objects.get(access=access).previous_role == "reader"
+
+
+# Crash-- (CTO), 01/12: an administrator through a grant only does not give
+# herself a direct role, her access follows the grant
+
+
+@pytest.fixture
+def admin_by_team(plan, team, bob):
+    team.role = "administrator"
+    team.save(update_fields=["role"])
+    access = held(plan, bob)
+    models.DocumentAccess.objects.filter(pk=access.pk).update(role="administrator")
+    return access
+
+
+@pytest.mark.parametrize("role", ["owner", "administrator", "reader"])
+def test_an_administrator_by_a_drive_cannot_set_her_own_role(
+    plan, bob, admin_by_team, role
+):
+    response = set_role(bob, plan, admin_by_team, role)
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "own_role_from_grant"
+    assert ManagedAccess.objects.get(access=admin_by_team).previous_role == ""
+    assert (
+        models.DocumentAccess.objects.get(pk=admin_by_team.pk).role == "administrator"
+    )
+
+
+def test_an_administrator_by_a_drive_cannot_share_with_herself(
+    plan, bob, admin_by_team
+):
+    response = client_of(bob).post(
+        f"{API}twake/documents/{plan.pk}/accesses/",
+        {"email": bob.email, "role": "owner"},
+        format="json",
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "own_role_from_grant"
+    assert ManagedAccess.objects.get(access=admin_by_team).previous_role == ""
+
+
+def test_a_direct_administrator_still_sets_her_own_role(plan, team, bob):
+    access = held(plan, bob, previous="administrator")
+    models.DocumentAccess.objects.filter(pk=access.pk).update(role="administrator")
+
+    response = set_role(bob, plan, access, "reader")
+
+    assert response.status_code == 200, response.content
+    assert ManagedAccess.objects.get(access=access).previous_role == "reader"

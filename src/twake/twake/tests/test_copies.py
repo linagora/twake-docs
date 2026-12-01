@@ -107,6 +107,15 @@ def test_a_document_in_the_trash_is_no_source(admin_client, doc):
     assert not DocumentGestures.objects.filter(copied_from=KEY).exists()
 
 
+def test_a_document_under_a_parent_in_the_trash_is_no_source(admin_client, doc):
+    child = factories.DocumentFactory(parent=doc, title="Annexe")
+    doc.soft_delete()
+
+    response = copy(admin_client, child)
+
+    assert (response.status_code, response.json()["reason"]) == (404, "no_document")
+
+
 def test_a_person_who_cannot_read_is_refused(admin_client, doc):
     stranger = factories.UserFactory(sub="stranger")
     response = copy(admin_client, doc, sub=stranger.sub)
