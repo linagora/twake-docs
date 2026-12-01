@@ -250,6 +250,24 @@ def own_role_from_grant(user, document):
     return held
 
 
+def stays_under_grant(user, page, target_id, position):
+    """Whether a page moved next to or under a target stays under a document
+    whose grant gives the person her rights: still governed by the drive or
+    the group, it is tidied, not taken (Crash--, 01/12)."""
+    target = models.Document.objects.filter(pk=target_id).first()
+    if target is None:
+        return False
+    parent = target if position in ("first-child", "last-child") else target.get_parent()
+    if parent is None:
+        return False
+    roots = Grant.objects.filter(
+        document__path__in=page.get_self_and_ancestors_paths(),
+        document__accesses__user=user,
+        document__accesses__twake_managed__isnull=False,
+    ).values_list("document__path", flat=True)
+    return any(parent.path.startswith(root) for root in roots)
+
+
 def fresh_invitation(email, document, defaults):
     """The invitation of an email to a document, created when there is none or
     when it expired: Docs no longer converts an expired one."""

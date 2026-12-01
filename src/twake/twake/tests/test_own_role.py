@@ -191,6 +191,40 @@ def test_an_admin_by_grant_does_not_take_a_subpage_under_her_own_document(
     assert child.get_role(alice) == "owner"
 
 
+def move_to(user, page, target, position):
+    return client_of(user).post(
+        f"{API}documents/{page.pk}/move/",
+        {"target_document_id": str(target.pk), "position": position},
+        format="json",
+    )
+
+
+def test_an_admin_by_grant_still_tidies_the_tree_of_the_drive(tree, bob):
+    """The page stays under the root the drive holds: it is still the drive's."""
+    parent, child, _ = tree
+    other = factories.DocumentFactory(parent=parent, title="D")
+
+    under = move_to(bob, child, other, "first-child")
+    assert under.status_code == 200, under.content
+    beside = move_to(bob, child, other, "left")
+    assert beside.status_code == 200, beside.content
+    back = move_to(bob, child, parent, "last-child")
+    assert back.status_code == 200, back.content
+
+
+def test_an_admin_by_grant_does_not_take_a_page_out_beside_the_root(tree, alice, bob):
+    parent, child, _ = tree
+
+    response = move_to(bob, child, parent, "left")
+
+    assert (response.status_code, response.json()["code"]) == (
+        403,
+        "own_role_from_grant",
+    )
+    child.refresh_from_db()
+    assert child.get_parent() == parent
+
+
 def test_a_direct_admin_still_moves_a_subpage(alice, bob):
     parent = factories.DocumentFactory(
         title="P", users=[(alice, "owner"), (bob, "administrator")]
