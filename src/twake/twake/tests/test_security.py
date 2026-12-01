@@ -572,3 +572,30 @@ def test_the_members_of_a_source_lock_the_documents_in_their_order(admin_client,
         )
     assert response.status_code == 200
     assert locked == [first.pk, second.pk]
+
+
+# One Docs serves every organisation: the user search of Docs found anyone
+# whose e-mail is close to the one typed (security review of 01/12)
+
+
+@pytest.mark.parametrize(
+    "q",
+    [
+        "mallory@mail.example",  # by e-mail: anyone close to it
+        "mallory",  # by name: the same domain of e-mail, here shared
+    ],
+)
+def test_the_user_search_finds_nobody_of_another_organisation(q):
+    """alice and mallory have an address on the same public domain, in two
+    organisations, and share no document."""
+    alice = factories.UserFactory(email="alice@mail.example")
+    WorkplaceUser.objects.create(user=alice, organization_id="acme")
+    mallory = factories.UserFactory(
+        email="mallory@mail.example", full_name="Mallory Beta"
+    )
+    WorkplaceUser.objects.create(user=mallory, organization_id="beta")
+
+    response = client_of(alice).get(f"/api/v1.0/users/?q={q}")
+
+    assert response.status_code == 200
+    assert "mallory" not in response.content.decode().lower()
