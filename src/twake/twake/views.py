@@ -161,6 +161,12 @@ def share_by_email(request, document_id):
     serializer.is_valid(raise_exception=True)
     email = serializer.validated_data["email"]
     role = serializer.validated_data["role"]
+    if email.lower() == (request.user.email or "").lower() and own_role_from_grant(
+        request.user, document
+    ):
+        return Response(
+            {"code": "own_role_from_grant"}, status=status.HTTP_403_FORBIDDEN
+        )
     if (
         role == RoleChoices.OWNER
         and document.get_role(request.user) != RoleChoices.OWNER
@@ -224,6 +230,22 @@ def share_by_email(request, document_id):
     return Response(
         {"kind": "invitation", "id": str(invitation.pk), "role": invitation.role},
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+    )
+
+
+def own_role_from_grant(user, document):
+    """Whether the rights of a person on a document come from a grant, with no
+    direct role of administrator or owner: her access follows the grant, she
+    does not give herself a direct role (Crash--, 01/12)."""
+    managed = (
+        ManagedAccess.objects.filter(access__document=document, access__user=user)
+        .only("previous_role")
+        .first()
+    )
+    return (
+        managed is not None
+        and managed.previous_role not in PRIVILEGED_ROLES
+        and wanted_accesses(document).get((user.email or "").lower()) is not None
     )
 
 

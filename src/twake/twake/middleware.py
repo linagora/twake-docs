@@ -1,5 +1,6 @@
 """Request-scoped pieces the signal receivers cannot see."""
 
+import json
 import uuid
 
 from django.db import transaction
@@ -151,20 +152,58 @@ class RoleHeldByGrantMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        """Her own role, when her rights come from a grant: refused, her access
+        follows the grant (Crash--, 01/12)."""
+        match = request.resolver_match
+        user = getattr(request, "user", None)
+        if (
+            request.method != "PATCH"
+            or match is None
+            or match.url_name != "document_accesses-detail"
+            or user is None
+            or not user.is_authenticated
+        ):
+            return None
+        access = (
+            models.DocumentAccess.objects.filter(
+                pk=view_kwargs.get("pk"),
+                document_id=view_kwargs.get("resource_id"),
+                user=user,
+            )
+            .select_related("document")
+            .first()
+        )
+        if access is not None and views.own_role_from_grant(user, access.document):
+            return JsonResponse({"code": "own_role_from_grant"}, status=403)
+        return None
+
     def __call__(self, request):
+        # The role asked, read before Docs writes it: a recompute in between
+        # would put the role of the grant in its place
+        asked = None
+        if request.method == "PATCH" and request.path.rstrip("/").count(
+            "/accesses/"
+        ):
+            try:
+                asked = json.loads(request.body or b"{}").get("role")
+            except ValueError, AttributeError:
+                asked = None
         response = self.get_response(request)
         match = request.resolver_match
         if (
-            request.method == "PATCH"
+            asked in RoleChoices.values
             and match is not None
             and match.url_name == "document_accesses-detail"
             and response.status_code == 200
         ):
-            hold_direct_role(match.kwargs.get("pk"), match.kwargs.get("resource_id"))
+            hold_direct_role(
+                match.kwargs.get("pk"), match.kwargs.get("resource_id"), asked
+            )
         return response
 
 
-def hold_direct_role(access_id, document_id):
+def hold_direct_role(access_id, document_id, role):
     with transaction.atomic():
         access = (
             models.DocumentAccess.objects.select_for_update(of=("self",))
@@ -178,11 +217,17 @@ def hold_direct_role(access_id, document_id):
         from_grants = views.wanted_accesses(access.document).get(
             access.user.email.lower()
         )
-        if from_grants is None:
+        # An owner, or a person no grant gives the document anymore: the access
+        # is direct from now on, as share_by_email makes it (review A1)
+        if role == RoleChoices.OWNER or from_grants is None:
+            managed.delete()
+            if access.role != role:
+                access.role = role
+                access.save(update_fields=["role", "updated_at"])
             return
-        managed.previous_role = access.role
+        managed.previous_role = role
         managed.save(update_fields=["previous_role"])
-        strongest = RoleChoices.max(from_grants, access.role)
+        strongest = RoleChoices.max(from_grants, role)
         if access.role != strongest:
             access.role = strongest
             access.save(update_fields=["role", "updated_at"])
