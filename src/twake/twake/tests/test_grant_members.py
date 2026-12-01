@@ -323,6 +323,98 @@ def test_a_list_older_than_a_grant_leaves_that_grant_only(
     assert role_of(bob_user, later.document) is None
 
 
+def test_the_grants_of_a_large_drive_are_written_by_batches(
+    admin_client, alice, drive, bob_user, monkeypatch
+):
+    """A changed list recomputes every document: 146 documents held 3 s on
+    docs-drive, a transaction per batch keeps a gesture from waiting on all."""
+    from twake import views
+
+    others = [drive_on(alice, f"Other {n}") for n in range(2)]
+    monkeypatch.setattr(views, "SOURCE_BATCH", 2)
+    batches = []
+    write_batch = views.write_source_batch
+
+    def recording(grant_ids, *args):
+        batches.append(len(grant_ids))
+        return write_batch(grant_ids, *args)
+
+    monkeypatch.setattr(views, "write_source_batch", recording)
+
+    response = put_source(admin_client, T0, [BOB])
+
+    assert batches == [2, 1]
+    assert len(response.json()["documents"]) == 3
+    assert all(role_of(bob_user, g.document) == "editor" for g in [drive, *others])
+
+
+def test_a_list_given_again_after_a_failed_batch_reports_every_document(
+    admin_client, alice, drive, bob_user, monkeypatch
+):
+    """Review v18, E1: the first batch was written, the second failed. The list
+    given again still reports the documents of the first batch, so that the
+    pointers of the people they lost follow."""
+    from twake import views
+
+    other = drive_on(alice, "Other")
+    put_source(admin_client, T0, [BOB])
+    monkeypatch.setattr(views, "SOURCE_BATCH", 1)
+    write_batch = views.write_source_batch
+    calls = []
+
+    def failing_second(*args):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("database gone")
+        return write_batch(*args)
+
+    monkeypatch.setattr(views, "write_source_batch", failing_second)
+    with pytest.raises(RuntimeError):
+        put_source(admin_client, T1, [])
+    monkeypatch.setattr(views, "write_source_batch", write_batch)
+
+    response = put_source(admin_client, T1, [])
+
+    documents = {d["document_id"]: d for d in response.json()["documents"]}
+    assert set(documents) == {PLAN, str(other.document_id)}
+    assert all([p["sub"] for p in d["removed"]] == ["bob"] for d in documents.values())
+    assert role_of(bob_user, drive.document) is None
+
+
+def test_a_list_given_again_reports_a_member_named_by_her_instance(
+    admin_client, alice, drive, bob_user, monkeypatch
+):
+    """Review v19, F1: the drive names bob by the e-mail of his instance."""
+    from twake import views
+
+    WorkplaceUser.objects.create(user=bob_user, workplace_fqdn=BOB["workplace_fqdn"])
+    by_instance = {**BOB, "email": "bob.martin@instance-mail.test", "sub": ""}
+    other = drive_on(alice, "Other")
+    put_source(admin_client, T0, [by_instance])
+    assert role_of(bob_user, other.document) == "editor"
+    monkeypatch.setattr(views, "SOURCE_BATCH", 1)
+    write_batch = views.write_source_batch
+    calls = []
+
+    def failing_second(*args):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("database gone")
+        return write_batch(*args)
+
+    monkeypatch.setattr(views, "write_source_batch", failing_second)
+    with pytest.raises(RuntimeError):
+        put_source(admin_client, T1, [])
+    monkeypatch.setattr(views, "write_source_batch", write_batch)
+
+    response = put_source(admin_client, T1, [])
+
+    assert all(
+        [p["sub"] for p in d["removed"]] == ["bob"] for d in response.json()["documents"]
+    )
+    assert len(response.json()["documents"]) == 2
+
+
 def test_a_new_grant_takes_the_list_even_with_no_member(admin_client, drive):
     response = put_source(admin_client, T0, [])
 

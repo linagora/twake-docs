@@ -1416,29 +1416,76 @@ def put_source_members(request):
     list does not change only takes its date: no access to recompute and
     nothing to report, so that a drive of many documents costs one write per
     grant. The others are written as by `PUT /twake/grants/{id}/members/`.
+
+    The grants are written by batches of `SOURCE_BATCH`, one transaction each:
+    a changed list held the 146 documents of a drive for 3 s in one. A batch
+    that fails leaves the ones before written; the list given again redoes the
+    rest, the written ones only take the same date.
     """
     serializer = serializers.SourceMemberListSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
-    as_of, members = data["as_of"], data["members"]
+    grant_ids = list(
+        Grant.objects.filter(source_kind=data["source_kind"], source_id=data["source_id"])
+        .order_by("document_id", "pk")
+        .values_list("pk", flat=True)
+    )
+    documents = []
+    for start in range(0, len(grant_ids), SOURCE_BATCH):
+        documents += write_source_batch(
+            grant_ids[start : start + SOURCE_BATCH], data["members"], data["as_of"]
+        )
+    return Response({"documents": documents})
+
+
+SOURCE_BATCH = 50
+
+
+def write_source_batch(grant_ids, members, as_of):
+    """Give the complete list to a batch of grants, in one transaction."""
     documents = []
     with transaction.atomic():
         for grant in (
             Grant.objects.select_for_update()
             .select_related("document")
-            .filter(source_kind=data["source_kind"], source_id=data["source_id"])
+            .filter(pk__in=grant_ids)
+            # The documents are locked with their grants: in the same order by
+            # every call, so two sources changed at once do not deadlock
             .order_by("document_id", "pk")
         ):
             if grant.members_as_of and as_of < grant.members_as_of:
                 continue
             if grant.members_as_of and lists_the_same(grant, members):
+                if as_of == grant.members_as_of:
+                    # The same list again: a batch after this one failed. Its
+                    # report went nowhere, so the people it touched are given
+                    # again for their pointers
+                    documents.append(report_again(grant, members, as_of))
+                    continue
                 Grant.objects.filter(pk=grant.pk).update(members_as_of=as_of)
                 continue
             write_members(grant, members, as_of)
             report = recompute_accesses(grant.document)
             body = describe_changes(grant.document, report, grant)
             documents.append({**body, "unknown": report["unknown"]})
-    return Response({"documents": documents})
+    return documents
+
+
+def report_again(grant, members, as_of):
+    """The report of a list already written at `as_of`: its members, and the
+    rows it marked removed."""
+    listed = {item["email"].lower() for item in members}
+    rows = list(
+        grant.members.filter(Q(email__in=listed) | Q(removed=True, at=as_of)).select_related("grant")
+    )
+    # A member named by her instance or her sub has an account of another e-mail
+    accounts = account_emails(rows)
+    report = {
+        "created": [accounts.get(row.email, row.email) for row in rows if not row.removed],
+        "updated": [],
+        "removed": [accounts.get(row.email, row.email) for row in rows if row.removed],
+    }
+    return {**describe_changes(grant.document, report, grant), "unknown": []}
 
 
 @admin_route(["POST"])
