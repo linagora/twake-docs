@@ -75,5 +75,11 @@ urlpatterns = [
         name="twake-admin-grant-members",
     ),
     path("twake/grants/<uuid:grant_id>/", views.admin_grant, name="twake-admin-grant"),
+    # Before the routes of Docs: its user search reaches every organisation
+    path(
+        f"api/{settings.API_VERSION}/users/",
+        views.no_user_search,
+        name="twake-no-user-search",
+    ),
     *impress_urlpatterns,
 ]

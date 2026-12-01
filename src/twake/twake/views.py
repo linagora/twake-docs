@@ -233,6 +233,15 @@ def share_by_email(request, document_id):
     )
 
 
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def no_user_search(request):
+    """The user search of Docs, empty: one Docs serves every organisation, and
+    its search finds anyone whose e-mail is close to the one typed. The share
+    dialog of the platform suggests people from the contacts of the Workplace."""
+    return Response([])
+
+
 def own_role_from_grant(user, document):
     """Whether the rights of a person on a document come from a grant, on it or
     on one of its parents, with no direct role of administrator or owner at any
