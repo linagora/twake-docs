@@ -47,6 +47,33 @@ def own_access_saving(sender, instance, **kwargs):
         raise OwnRoleFromGrant()
 
 
+@receiver(signals.pre_save, sender=models.DocumentAccess)
+def direct_role_saving(sender, instance, update_fields, **kwargs):
+    """Whether a role is given by hand here: another than before, or the same
+    named by the write. A save that only moves the line to another person, or
+    that names no role, gives none."""
+    before = (
+        None
+        if _by_the_app.get()
+        else models.DocumentAccess.objects.filter(pk=instance.pk).values_list("role", flat=True).first()
+    )
+    instance.twake_role_given = before is not None and (
+        instance.role != before or "role" in (update_fields or ())
+    )
+
+
+@receiver(signals.post_save, sender=models.DocumentAccess)
+def direct_role_saved(sender, instance, **kwargs):
+    """A role given by hand on an access a grant also gives is held as the
+    direct one, whatever the route of Docs: a request for access accepted writes
+    the line without its route."""
+    # pylint: disable-next=import-outside-toplevel
+    from .middleware import hold_direct_role  # noqa: PLC0415
+
+    if instance.twake_role_given:
+        hold_direct_role(instance.pk, instance.document_id, instance.role)
+
+
 @receiver(signals.post_save, sender=models.DocumentAccess)
 @receiver(signals.post_delete, sender=models.DocumentAccess)
 def creator_access_changed(sender, instance, signal, **kwargs):

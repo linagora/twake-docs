@@ -209,19 +209,14 @@ def share_by_email(request, document_id):
             # The same person again: one line, the new role (story P13). While
             # a grant still gives her the document, the role given by hand is
             # her direct one and the strongest of the two wins, as give() does
-            # (SHR-03); without a grant, the access is direct (stories G4, S7).
-            managed = ManagedAccess.objects.filter(access=access).first()
-            from_grants = wanted_accesses(document).get(user.email.lower())
-            if managed is not None and from_grants is not None:
-                managed.previous_role = role
-                managed.save(update_fields=["previous_role"])
-                role = RoleChoices.max(from_grants, role)
-            elif managed is not None:
-                managed.delete()
-            # Saved with the same role too: its event says it is direct now
-            if managed is not None or access.role != role:
-                access.role = role
-                access.save(update_fields=["role", "updated_at"])
+            # (SHR-03); without a grant, the access is direct (stories G4, S7):
+            # rules.direct_role_saved holds it, with the same role too.
+            managed = ManagedAccess.objects.filter(access=access).exists()
+            if managed or access.role != role:
+                with transaction.atomic():
+                    access.role = role
+                    access.save(update_fields=["role", "updated_at"])
+                access.refresh_from_db(fields=["role"])
             created = False
         return Response(
             {"kind": "access", "id": str(access.pk), "role": access.role},

@@ -166,6 +166,61 @@ def test_she_does_not_accept_her_own_request(alice, bob):
     assert (response.status_code, response.json()) == (403, {"code": "own_role_from_grant"})
 
 
+@pytest.mark.parametrize("role", ["owner", "administrator", "editor", "reader"])
+def test_the_role_of_an_accepted_request_is_held(alice, bob, role):
+    document = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    grant = drive_on(document, bob, "editor", "team")
+    ask = models.DocumentAskForAccess.objects.create(document=document, user=bob, role=role)
+
+    response = client_of(alice).post(
+        f"{API}documents/{document.pk}/ask-for-access/{ask.pk}/accept/", {"role": role}, format="json"
+    )
+
+    assert response.status_code == 204, response.content
+    views.recompute_accesses(document, notify=False)
+    # A role weaker than the grant's does not lower it
+    assert document.get_role(bob) == ("editor" if role == "reader" else role)
+    grant.members.update(removed=True)
+    views.recompute_accesses(document, notify=False)
+    assert document.get_role(bob) == role
+
+
+def test_a_line_given_to_another_person_is_still_the_grants(alice, bob):
+    """The transfer of the documents of an account in the admin of Docs."""
+    document = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    drive_on(document, bob, "editor", "team")
+    access = models.DocumentAccess.objects.get(document=document, user=bob)
+    carol = factories.UserFactory(email="carol@example.com")
+
+    access.user = carol
+    access.save()
+
+    views.recompute_accesses(document, notify=False)
+    assert document.get_role(carol) is None
+
+
+def test_she_changes_the_grant_that_gives_her_rights(alice, bob):
+    """The recompute of the grant is the write of the app, not hers."""
+    document = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    grant = Grant.objects.create(
+        document=document,
+        source_kind="group",
+        source_id="b2b",
+        role="administrator",
+        organization_id="org",
+        external_id="hr",
+    )
+    GrantMember.objects.create(grant=grant, email=bob.email.lower(), at=timezone.now())
+    views.recompute_accesses(document, notify=False)
+
+    response = client_of(bob).patch(
+        f"{API}twake/documents/{document.pk}/grants/{grant.pk}/", {"role": "editor"}, format="json"
+    )
+
+    assert response.status_code == 200, response.content
+    assert document.get_role(bob) == "editor"
+
+
 def test_a_write_of_docs_without_a_view_is_refused_too(tree, bob, rf):
     """Fail closed: only the app says that a write is its own."""
     parent, _, _ = tree
