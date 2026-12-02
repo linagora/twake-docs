@@ -1,9 +1,11 @@
 """Request-scoped pieces the signal receivers cannot see."""
 
+import codecs
 import io
 import json
 import uuid
 
+from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse, QueryDict
 from django.http.multipartparser import MultiPartParser, MultiPartParserError
@@ -85,6 +87,8 @@ class LeaveHeldByGrantMiddleware:
         user = getattr(request, "user", None)
         if match is None or user is None or not user.is_authenticated:
             return None
+        if names_no_id(view_kwargs):
+            return None
         if request.method == "POST" and match.url_name == "documents-leave":
             accesses = models.DocumentAccess.objects.filter(
                 document_id=view_kwargs.get("pk"), user=user
@@ -162,6 +166,8 @@ class RoleHeldByGrantMiddleware:
         user = getattr(request, "user", None)
         if match is None or user is None or not user.is_authenticated:
             return None
+        if names_no_id(view_kwargs):
+            return None
         if request.method == "PATCH" and match.url_name == "document_accesses-detail":
             own = models.DocumentAccess.objects.filter(
                 pk=view_kwargs.get("pk"),
@@ -169,7 +175,7 @@ class RoleHeldByGrantMiddleware:
                 user=user,
             ).exists()
         elif request.method == "POST" and match.url_name == "document_accesses-list":
-            own = str(body_field(request, "user_id") or "") == str(user.pk)
+            own = views.id_of(body_field(request, "user_id")) == user.pk
         elif request.method == "POST" and match.url_name == "documents-move":
             # Out of the tree the grant holds, the page would stay hers without
             # the grant (review v11); within it, she tidies the drive
@@ -210,13 +216,25 @@ class RoleHeldByGrantMiddleware:
         return response
 
 
+def names_no_id(view_kwargs):
+    """Whether an id of the route is none: the view answers it."""
+    return any(
+        views.id_of(view_kwargs[name]) is None
+        for name in ("pk", "resource_id")
+        if name in view_kwargs
+    )
+
+
 def body_field(request, name):
     """A field of the body, in JSON or as a form, read before the view: Django
-    keeps the body, which the view reads again."""
+    keeps the body, which the view reads again. In the charset of the request,
+    as the parsers of DRF read it."""
     raw = request.body
     try:
         if request.content_type == "application/json":
-            data = json.loads(raw or b"{}")
+            # The reader of DRF: it takes charsets bytes.decode() refuses
+            reader = codecs.getreader(request.encoding or settings.DEFAULT_CHARSET)
+            data = json.load(reader(io.BytesIO(raw)))
         elif request.content_type == "multipart/form-data":
             data, _ = MultiPartParser(
                 request.META, io.BytesIO(raw), request.upload_handlers, request.encoding
@@ -226,7 +244,7 @@ def body_field(request, name):
         else:
             return None
         return data.get(name) if hasattr(data, "get") else None
-    except (ValueError, MultiPartParserError):
+    except (ValueError, TypeError, LookupError, AttributeError, MultiPartParserError):
         return None
 
 
@@ -248,13 +266,10 @@ def hold_direct_role(access_id, document_id, role):
         # is direct from now on, as share_by_email makes it (review A1)
         if role == RoleChoices.OWNER or from_grants is None:
             managed.delete()
-            if access.role != role:
-                access.role = role
-                access.save(update_fields=["role", "updated_at"])
-            return
-        managed.previous_role = role
-        managed.save(update_fields=["previous_role"])
-        strongest = RoleChoices.max(from_grants, role)
-        if access.role != strongest:
-            access.role = strongest
-            access.save(update_fields=["role", "updated_at"])
+            access.role = role
+        else:
+            managed.previous_role = role
+            managed.save(update_fields=["previous_role"])
+            access.role = RoleChoices.max(from_grants, role)
+        # Saved with the same role too: its event says it is direct now
+        access.save(update_fields=["role", "updated_at"])

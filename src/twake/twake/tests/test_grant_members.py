@@ -722,6 +722,32 @@ def test_a_weaker_role_given_by_hand_keeps_the_role_of_the_drive(
     assert role_of(bob_user, plan) == "reader"
 
 
+@pytest.mark.parametrize("by", ["share", "patch"])
+def test_the_role_of_the_grant_given_by_hand_is_said_direct(
+    admin_client, session_client, plan, drive, bob_user, by
+):
+    """The role does not change: the last event of the access says that it no
+    longer goes with the grant."""
+    put(admin_client, drive, T0, [BOB])
+    access = models.DocumentAccess.objects.get(document=plan, user=bob_user)
+
+    if by == "share":
+        response = session_client.post(
+            f"/api/v1.0/twake/documents/{PLAN}/accesses/",
+            {"email": BOB["email"], "role": "editor"},
+            format="json",
+        )
+    else:
+        response = session_client.patch(
+            f"/api/v1.0/documents/{PLAN}/accesses/{access.pk}/",
+            {"role": "editor"},
+            format="json",
+        )
+
+    assert response.status_code == 200, response.content
+    assert outbox(events.ACCESS_UPDATED)[-1].data["managed"] is False
+
+
 # astra 6.2, B1: the e-mail of an instance may differ from the one of the
 # account; the instance, or the sub, still names the person
 

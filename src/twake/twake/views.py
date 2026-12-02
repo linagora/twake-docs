@@ -13,6 +13,7 @@ from functools import partial
 from urllib.parse import urlencode, urlparse
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
@@ -162,9 +163,10 @@ def share_by_email(request, document_id):
     serializer.is_valid(raise_exception=True)
     email = serializer.validated_data["email"]
     role = serializer.validated_data["role"]
-    if email.lower() == (request.user.email or "").lower() and own_role_from_grant(
-        request.user, document
-    ):
+    # Compared by the database, as the account of the e-mail is found below
+    if models.User.objects.filter(
+        pk=request.user.pk, email__iexact=email
+    ).exists() and own_role_from_grant(request.user, document):
         return Response(
             {"code": "own_role_from_grant"}, status=status.HTTP_403_FORBIDDEN
         )
@@ -208,7 +210,8 @@ def share_by_email(request, document_id):
                 role = RoleChoices.max(from_grants, role)
             elif managed is not None:
                 managed.delete()
-            if access.role != role:
+            # Saved with the same role too: its event says it is direct now
+            if managed is not None or access.role != role:
                 access.role = role
                 access.save(update_fields=["role", "updated_at"])
             created = False
@@ -260,11 +263,20 @@ def own_role_from_grant(user, document):
     return held
 
 
+def id_of(value):
+    """An id of a request, in any form Docs takes (case, braces, no dashes, urn,
+    integer), or None when it is none."""
+    try:
+        return models.User._meta.pk.to_python(value)
+    except ValidationError:
+        return None
+
+
 def stays_under_grant(user, page, target_id, position):
     """Whether a page moved next to or under a target stays under a document
     whose grant gives the person her rights: still governed by the drive or
     the group, it is tidied, not taken (Crash--, 01/12)."""
-    target = models.Document.objects.filter(pk=target_id).first()
+    target = models.Document.objects.filter(pk=id_of(target_id)).first()
     if target is None:
         return False
     parent = target if position in ("first-child", "last-child") else target.get_parent()
