@@ -230,9 +230,12 @@ class ManagedAccessesSerializer(serializers.Serializer):
 
 
 class GrantAsOfSerializer(serializers.Serializer):
-    """The date of the event that makes the side service pose a drive grant."""
+    """What makes the side service pose a drive grant: the date of the event,
+    and the proof of the creation or the key of the copy."""
 
     as_of = serializers.DateTimeField(required=False)
+    creation_proof = serializers.CharField(max_length=64, required=False)
+    copy_key = serializers.CharField(max_length=255, required=False)
 
 
 class ArrivedDriveSerializer(serializers.Serializer):

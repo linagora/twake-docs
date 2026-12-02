@@ -38,3 +38,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (orchestrator), to be confirmed by Crash-- (CTO)
 - Why: an access removed or changed outside the grants comes back within a night, though an unchanged list of members no longer recomputes.
 - Scope: the time of the pass is bounded by `activeDeadlineSeconds` of its CronJob (3600 s in the chart); a batch is the batch size of the side service.
+
+## 2026-12-02, [Architecture] The grant of a drive on a document created there is posed against a proof
+
+- Decision: a document created with a placement gets a number used once, given with its creation event. The grant of the drive is posed only with that number, which the event of the creation of its pointer brings back, or with the key of a copy on that copy. It is used up by the grant, by a pointer created out of a drive, by a move, by a move under another document, and when the creator is no longer the owner. `POST /twake/documents/{id}/grants/` answers 403 `no_proof` otherwise.
+- Decided by: agent (orchestrator), to be confirmed by Crash-- (CTO)
+- Why: a drive gets a document from its creation there, or from a move its people are judged for, and from nothing else.
+- Scope: the admin route of the grants. The grants of groups and the moves are unchanged.

@@ -7,6 +7,7 @@ the admin routes of the side service, with the server-to-server token.
 import base64
 import hashlib
 import json
+import secrets
 import time
 from collections import defaultdict
 from functools import partial
@@ -134,6 +135,8 @@ def create_document(request):
     serializer = serializers.CreateDocumentSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     placement = serializer.validated_data.get("placement")
+    if placement:
+        placement = {**placement, "proof": secrets.token_urlsafe(32)}
     with transaction.atomic():
         events.set_next_placement(placement)
         try:
@@ -148,6 +151,10 @@ def create_document(request):
         models.DocumentAccess.objects.create(
             document=document, user=request.user, role=RoleChoices.OWNER
         )
+        if placement:
+            DocumentGestures.objects.update_or_create(
+                document=document, defaults={"creation_proof": placement["proof"]}
+            )
     return Response({"id": str(document.pk)}, status=status.HTTP_201_CREATED)
 
 
@@ -573,6 +580,13 @@ def not_applied(status_code, reason=None):
     return Response(body, status=status_code)
 
 
+def created_by_owner(document):
+    """Whether the creator of a document is still its owner."""
+    return models.DocumentAccess.objects.filter(
+        document=document, user_id=document.creator_id, role=RoleChoices.OWNER
+    ).exists()
+
+
 def has_drive_grant(document, source_id):
     return bool(source_id) and document.twake_grants.filter(
         source_kind=SourceKind.SHARED_DRIVE, source_id=source_id
@@ -797,6 +811,8 @@ def apply_gesture(request, document_id):
                 else:
                     drives_at[drive] = as_of.isoformat()
             dates["drives_at"] = drives_at
+            # From now on the moves say where it is
+            dates["creation_proof"] = None
         DocumentGestures.objects.filter(pk=kept.pk).update(**dates)
     return Response({"applied": True})
 
@@ -983,21 +999,31 @@ def admin_grant(request, grant_id):
 
 @admin_route(["POST"])
 def admin_create_grant(request, document_id):
-    """A shared drive grant, posed by the side service when a pointer enters a
-    shared drive. The side service is the only one who knows the drive."""
+    """A shared drive grant, posed by the side service when the pointer of a
+    document created there, or of a copy made there, enters a shared drive: with
+    the proof of that creation, used up here, or the key of that copy. Without a
+    drive, the proof is only used up: the pointer was created out of any."""
     document = document_or_404(document_id)
     stamp = serializers.GrantAsOfSerializer(data=request.data)
     stamp.is_valid(raise_exception=True)
     as_of = stamp.validated_data.get("as_of")
-    # With a date, the grant and the move date it is checked against are read and
-    # written under the same lock
+    # The proof, the move date and the grant are read and written under the
+    # same lock
     with transaction.atomic():
-        if as_of:
-            kept, _ = DocumentGestures.objects.select_for_update().get_or_create(
-                document=document
-            )
-            if kept.moved_at and kept.moved_at >= as_of:
-                return not_applied(status.HTTP_409_CONFLICT)
+        kept, _ = DocumentGestures.objects.select_for_update().get_or_create(
+            document=document
+        )
+        if as_of and kept.moved_at and kept.moved_at >= as_of:
+            return not_applied(status.HTTP_409_CONFLICT)
+        proof, key = (stamp.validated_data.get(n) for n in ("creation_proof", "copy_key"))
+        if proof and proof == kept.creation_proof:
+            DocumentGestures.objects.filter(pk=kept.pk).update(creation_proof=None)
+            if not created_by_owner(document):
+                return not_applied(status.HTTP_403_FORBIDDEN, "no_proof")
+            if not request.data.get("source_id"):
+                return Response({"applied": True})
+        elif not key or key != kept.copied_from:
+            return not_applied(status.HTTP_403_FORBIDDEN, "no_proof")
         serializer, created = ensure_drive_grant(document, request.data)
     return Response(
         serializer.data,

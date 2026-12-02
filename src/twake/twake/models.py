@@ -182,6 +182,9 @@ class DocumentGestures(models.Model):
     drives_at = models.JSONField(default=dict, blank=True)
     # `instance:fileId` of the file copied in Drive, set on the copy
     copied_from = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    # A number used once: it says that a file event tells the creation of the
+    # pointer asked for with this document, and no other write
+    creation_proof = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         db_table = "twake_document_gestures"

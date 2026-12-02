@@ -5,7 +5,7 @@ import pytest
 from core import factories
 
 from twake import events
-from twake.models import Grant, WorkplaceUser
+from twake.models import DocumentGestures, Grant, WorkplaceUser
 
 from .conftest import outbox
 
@@ -14,13 +14,17 @@ pytestmark = pytest.mark.django_db
 API = "/api/v1.0/twake/"
 GROUP = "b2b-group-7fa0a3f55d63964b97c1d79556dcfcb9"
 DRIVE = "b6108553462e0839383f0ee5400371e0"
+KEY = "acme.example.net:f1"
 
 
 @pytest.fixture
 def doc(alice):
-    return factories.DocumentFactory(
+    """The copy of a file copied in Drive: its key poses its drive grant."""
+    document = factories.DocumentFactory(
         title="Plan", link_reach="restricted", users=[(alice, "owner")]
     )
+    DocumentGestures.objects.create(document=document, copied_from=KEY)
+    return document
 
 
 def test_the_modal_keeps_the_organization_and_the_ldap_id_of_a_group(
@@ -57,6 +61,7 @@ def test_the_admin_route_keeps_the_owner_instance_of_a_drive(doc, admin_client):
             "source_id": DRIVE,
             "role": "editor",
             "owner_instance": "acme.example.net",
+            "copy_key": KEY,
         },
         format="json",
     )
@@ -127,7 +132,13 @@ def test_list_grants_needs_the_service_token(session_client):
 def pose_drive_grant(client, doc, **extra):
     return client.post(
         f"/twake/documents/{doc.pk}/grants/",
-        {"source_id": DRIVE, "role": "editor", "owner_instance": "acme.example.net", **extra},
+        {
+            "source_id": DRIVE,
+            "role": "editor",
+            "owner_instance": "acme.example.net",
+            "copy_key": KEY,
+            **extra,
+        },
         format="json",
     )
 
