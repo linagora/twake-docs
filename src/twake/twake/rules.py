@@ -1,12 +1,50 @@
 """Rules of the platform that Docs does not know, kept by signals."""
 
+import contextlib
+import contextvars
+
 from django.db.models import signals
 from django.dispatch import receiver
 
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from core import models
 from core.choices import LinkReachChoices
+
+_by_the_app = contextvars.ContextVar("twake_by_the_app", default=False)
+
+
+@contextlib.contextmanager
+def by_the_app():
+    """The writes of accesses within are the app's own: what the grants give."""
+    token = _by_the_app.set(True)
+    try:
+        yield
+    finally:
+        _by_the_app.reset(token)
+
+
+class OwnRoleFromGrant(PermissionDenied):
+    """Her rights come from a grant: she does not give herself a direct role."""
+
+    def __init__(self):
+        super().__init__({"code": "own_role_from_grant"})
+
+
+@receiver(signals.pre_save, sender=models.DocumentAccess)
+def own_access_saving(sender, instance, **kwargs):
+    """Her own access, when her rights come from a grant, follows the grant
+    (Crash--, 01/12). Decided on what Docs resolved, whatever the form of the
+    request, its parser or its method. The app says which writes are its own;
+    any other write for the person of the request is hers."""
+    # pylint: disable-next=import-outside-toplevel
+    from . import events, views  # noqa: PLC0415
+
+    user = events.current_user()
+    if _by_the_app.get() or user is None or instance.user_id != user.pk:
+        return
+    if views.own_role_from_grant(user, instance.document):
+        raise OwnRoleFromGrant()
 
 
 @receiver(signals.pre_save, sender=models.Document)

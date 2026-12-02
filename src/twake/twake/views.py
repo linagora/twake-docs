@@ -55,6 +55,7 @@ from .models import (
     workplace_fqdn_of,
 )
 from .oidc import WORKPLACE_FQDN_SESSION_KEY
+from .rules import by_the_app
 
 
 def document_or_404(document_id):
@@ -1066,6 +1067,10 @@ class ManagedAccessesSync:
 
     def run(self):
         """Apply the wanted roles, then take back what no grant wants anymore."""
+        with by_the_app():
+            return self.apply()
+
+    def apply(self):
         for email, role in self.wanted.items():
             user = models.User.objects.filter(email__iexact=email).first()
             if user is None:

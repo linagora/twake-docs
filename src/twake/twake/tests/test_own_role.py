@@ -7,11 +7,12 @@ import json
 from django.utils import timezone
 
 import pytest
+from rest_framework import exceptions
 from rest_framework.test import APIClient
 
 from core import factories, models
 
-from twake import views
+from twake import events, rules, views
 from twake.models import Grant, GrantMember, ManagedAccess
 
 pytestmark = pytest.mark.django_db
@@ -86,6 +87,119 @@ def test_every_form_of_her_id_is_her_own(tree, bob, form):
 
     assert response.status_code == 403, response.content
     assert response.json()["code"] == "own_role_from_grant"
+
+
+@pytest.mark.parametrize(
+    "content_type", ["application/json", "application/*", "*/*", "*/json", "multipart/*; boundary=B"]
+)
+def test_her_own_access_is_refused_whatever_the_parser(tree, bob, content_type):
+    parent, child, grant = tree
+    body = json.dumps({"user_id": str(bob.pk), "role": "administrator"})
+    if content_type.startswith("multipart"):
+        body = "".join(
+            f'--B\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
+            for name, value in json.loads(body).items()
+        ) + "--B--\r\n"
+
+    response = client_of(bob).generic(
+        "POST", f"{API}documents/{child.pk}/accesses/", body, content_type=content_type
+    )
+
+    assert (response.status_code, response.json()) == (403, {"code": "own_role_from_grant"})
+    grant.members.update(removed=True)
+    views.recompute_accesses(parent, notify=False)
+    assert child.get_role(bob) is None
+
+
+@pytest.mark.parametrize("method", ["put", "patch"])
+def test_her_own_line_is_refused_by_every_method(tree, bob, method):
+    parent, _, _ = tree
+    access = models.DocumentAccess.objects.get(document=parent, user=bob)
+
+    response = getattr(client_of(bob), method)(
+        f"{API}documents/{parent.pk}/accesses/{access.pk}/", {"role": "editor"}, format="json"
+    )
+
+    assert (response.status_code, response.json()) == (403, {"code": "own_role_from_grant"})
+
+
+@pytest.mark.parametrize("content_type", ["application/json", "*/*"])
+@pytest.mark.parametrize("method", ["PUT", "PATCH"])
+def test_the_role_given_to_another_is_kept_by_every_method(tree, alice, bob, method, content_type):
+    parent, _, _ = tree
+    access = models.DocumentAccess.objects.get(document=parent, user=bob)
+
+    response = client_of(alice).generic(
+        method,
+        f"{API}documents/{parent.pk}/accesses/{access.pk}/",
+        json.dumps({"role": "owner"}),
+        content_type=content_type,
+    )
+
+    assert response.status_code == 200, response.content
+    views.recompute_accesses(parent, notify=False)
+    assert parent.get_role(bob) == "owner"
+
+
+def test_a_request_without_a_role_keeps_the_access_of_the_grant(tree, alice, bob):
+    parent, _, _ = tree
+    access = models.DocumentAccess.objects.get(document=parent, user=bob)
+
+    client_of(alice).patch(f"{API}documents/{parent.pk}/accesses/{access.pk}/", {}, format="json")
+
+    assert ManagedAccess.objects.get(access=access).previous_role == ""
+
+
+def test_she_does_not_accept_her_own_request(alice, bob):
+    document = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    ask = models.DocumentAskForAccess.objects.create(document=document, user=bob, role="administrator")
+    grant = Grant.objects.create(
+        document=document, source_kind="shared_drive", source_id="team", role="administrator"
+    )
+    GrantMember.objects.create(grant=grant, email=bob.email.lower(), at=timezone.now())
+    views.recompute_accesses(document, notify=False)
+
+    response = client_of(bob).post(
+        f"{API}documents/{document.pk}/ask-for-access/{ask.pk}/accept/", {"role": "administrator"}, format="json"
+    )
+
+    assert (response.status_code, response.json()) == (403, {"code": "own_role_from_grant"})
+
+
+def test_a_write_of_docs_without_a_view_is_refused_too(tree, bob, rf):
+    """Fail closed: only the app says that a write is its own."""
+    parent, _, _ = tree
+    request = rf.get("/")
+    request.user = bob
+    access = models.DocumentAccess.objects.get(document=parent, user=bob)
+    events.set_request(request)
+    try:
+        with pytest.raises(exceptions.PermissionDenied):
+            access.save()
+        with rules.by_the_app():
+            access.save()
+        with pytest.raises(exceptions.PermissionDenied):
+            access.save()
+    finally:
+        events.set_request(None)
+
+
+@pytest.mark.parametrize("content_type", ["application/json", "application/*", "*/*"])
+def test_the_move_is_read_as_docs_reads_it(tree, alice, bob, content_type):
+    parent, child, _ = tree
+    other = factories.DocumentFactory(parent=parent, title="D")
+    mine = factories.DocumentFactory(users=[(bob, "owner")])
+
+    def move(target):
+        return client_of(bob).generic(
+            "POST",
+            f"{API}documents/{child.pk}/move/",
+            json.dumps({"target_document_id": str(target.pk), "position": "last-child"}),
+            content_type=content_type,
+        )
+
+    assert move(mine).status_code == 403
+    assert move(other).status_code == 200
 
 
 @pytest.mark.parametrize("bad", ["not-an-id", "0" * 33, "a_b"])
