@@ -1,14 +1,9 @@
 """Request-scoped pieces the signal receivers cannot see."""
 
-import codecs
-import io
-import json
 import uuid
 
-from django.conf import settings
 from django.db import transaction
-from django.http import HttpResponse, JsonResponse, QueryDict
-from django.http.multipartparser import MultiPartParser, MultiPartParserError
+from django.http import HttpResponse, JsonResponse
 
 from rest_framework import exceptions
 from rest_framework.authentication import SessionAuthentication
@@ -18,6 +13,7 @@ from core.choices import RoleChoices
 
 from . import events, views
 from .models import Grant
+from .rules import OwnRoleFromGrant, by_the_app
 
 
 class ActorMiddleware:
@@ -138,7 +134,7 @@ class LeaveHeldByGrantMiddleware:
             return JsonResponse(
                 {"code": "held_by_grant", "grants": names}, status=403
             )
-        with transaction.atomic():
+        with transaction.atomic(), by_the_app():
             for access, managed, from_grants in held:
                 managed.previous_role = ""
                 managed.save(update_fields=["previous_role"])
@@ -159,60 +155,55 @@ class RoleHeldByGrantMiddleware:
         self.get_response = get_response
 
     def process_view(self, request, view_func, view_args, view_kwargs):
-        """Her own role, an access of her own or the move of a page, when her
-        rights come from a grant: refused, her access follows the grant
-        (Crash--, 01/12)."""
+        """Reads the role asked for an access before Docs writes it: a recompute
+        in between would put the role of the grant in its place. And refuses the
+        move of a page by a person whose rights come from a grant, out of the
+        tree the grant holds: the page would stay hers without the grant (review
+        v11); within it, she tidies the drive. Her own accesses are refused as
+        they are saved (rules.own_access_saving)."""
         match = request.resolver_match
         user = getattr(request, "user", None)
         if match is None or user is None or not user.is_authenticated:
             return None
         if names_no_id(view_kwargs):
             return None
-        if request.method == "PATCH" and match.url_name == "document_accesses-detail":
-            own = models.DocumentAccess.objects.filter(
-                pk=view_kwargs.get("pk"),
-                document_id=view_kwargs.get("resource_id"),
-                user=user,
-            ).exists()
-        elif request.method == "POST" and match.url_name == "document_accesses-list":
-            own = views.id_of(body_field(request, "user_id")) == user.pk
-        elif request.method == "POST" and match.url_name == "documents-move":
-            # Out of the tree the grant holds, the page would stay hers without
-            # the grant (review v11); within it, she tidies the drive
-            own = True
-        else:
+        if match.url_name == "document_accesses-detail" and request.method in ("PUT", "PATCH"):
+            # Her own line is named by the route: refused before Docs answers
+            # otherwise for the role she asks
+            access = models.DocumentAccess.objects.filter(
+                pk=view_kwargs.get("pk"), document_id=view_kwargs.get("resource_id"), user=user
+            ).select_related("document").first()
+            if access is not None and views.own_role_from_grant(user, access.document):
+                return JsonResponse({"code": "own_role_from_grant"}, status=403)
+            request.twake_role_asked = data_of(request, view_func).get("role")
             return None
-        document = models.Document.objects.filter(
-            pk=view_kwargs.get("resource_id") or view_kwargs.get("pk")
-        ).first()
-        if not own or document is None or not views.own_role_from_grant(user, document):
+        if match.url_name != "documents-move" or request.method != "POST":
             return None
-        if match.url_name == "documents-move" and views.stays_under_grant(
+        document = models.Document.objects.filter(pk=view_kwargs.get("pk")).first()
+        if document is None or not views.own_role_from_grant(user, document):
+            return None
+        data = data_of(request, view_func)
+        if views.stays_under_grant(
             user,
             document,
-            body_field(request, "target_document_id"),
-            body_field(request, "position") or "last-child",
+            data.get("target_document_id"),
+            data.get("position") or "last-child",
         ):
             return None
         return JsonResponse({"code": "own_role_from_grant"}, status=403)
 
+    def process_exception(self, request, exception):
+        """Raised out of a view of DRF, which answers it itself."""
+        if isinstance(exception, OwnRoleFromGrant):
+            return JsonResponse({"code": "own_role_from_grant"}, status=403)
+        return None
+
     def __call__(self, request):
-        # The role asked, read before Docs writes it: a recompute in between
-        # would put the role of the grant in its place
-        asked = None
-        if request.method == "PATCH" and "/accesses/" in request.path:
-            asked = body_field(request, "role")
         response = self.get_response(request)
-        match = request.resolver_match
-        if (
-            asked in RoleChoices.values
-            and match is not None
-            and match.url_name == "document_accesses-detail"
-            and response.status_code == 200
-        ):
-            hold_direct_role(
-                match.kwargs.get("pk"), match.kwargs.get("resource_id"), asked
-            )
+        asked = getattr(request, "twake_role_asked", None)
+        if asked in RoleChoices.values and response.status_code == 200:
+            kwargs = request.resolver_match.kwargs
+            hold_direct_role(kwargs.get("pk"), kwargs.get("resource_id"), asked)
         return response
 
 
@@ -225,31 +216,23 @@ def names_no_id(view_kwargs):
     )
 
 
-def body_field(request, name):
-    """A field of the body, in JSON or as a form, read before the view: Django
-    keeps the body, which the view reads again. In the charset of the request,
-    as the parsers of DRF read it."""
-    raw = request.body
+def data_of(request, view_func):
+    """The body as the view of Docs reads it, by its own parsers; empty when it
+    cannot read it. The body is loaded first: Django keeps it for the view."""
+    request.body  # noqa: B018  # pylint: disable=pointless-statement
+    view = view_func.cls(**view_func.initkwargs)
+    view.action_map = view_func.actions
+    view.request, view.args, view.kwargs = request, (), request.resolver_match.kwargs
     try:
-        if request.content_type == "application/json":
-            # The reader of DRF: it takes charsets bytes.decode() refuses
-            reader = codecs.getreader(request.encoding or settings.DEFAULT_CHARSET)
-            data = json.load(reader(io.BytesIO(raw)))
-        elif request.content_type == "multipart/form-data":
-            data, _ = MultiPartParser(
-                request.META, io.BytesIO(raw), request.upload_handlers, request.encoding
-            ).parse()
-        elif request.content_type == "application/x-www-form-urlencoded":
-            data = QueryDict(raw, encoding=request.encoding)
-        else:
-            return None
-        return data.get(name) if hasattr(data, "get") else None
-    except (ValueError, TypeError, LookupError, AttributeError, MultiPartParserError):
-        return None
+        data = view.initialize_request(request).data
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-except
+        # The view fails on it the same way, and answers
+        return {}
+    return data if hasattr(data, "get") else {}
 
 
 def hold_direct_role(access_id, document_id, role):
-    with transaction.atomic():
+    with transaction.atomic(), by_the_app():
         access = (
             models.DocumentAccess.objects.select_for_update(of=("self",))
             .filter(pk=access_id, document_id=document_id, user__isnull=False)

@@ -50,6 +50,12 @@ def set_actor(actor):
     _current.actor = actor or ""
 
 
+def current_user():
+    """The signed-in user of the current request, None without one."""
+    user = getattr(getattr(_current, "request", None), "user", None)
+    return user if user is not None and user.is_authenticated else None
+
+
 def current_actor():
     """The `sub` of the user of the current request, empty outside a request."""
     request = getattr(_current, "request", None)
