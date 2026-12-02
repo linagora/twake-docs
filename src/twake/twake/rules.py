@@ -9,7 +9,7 @@ from django.dispatch import receiver
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from core import models
-from core.choices import LinkReachChoices
+from core.choices import LinkReachChoices, RoleChoices
 
 _by_the_app = contextvars.ContextVar("twake_by_the_app", default=False)
 
@@ -45,6 +45,22 @@ def own_access_saving(sender, instance, **kwargs):
         return
     if views.own_role_from_grant(user, instance.document):
         raise OwnRoleFromGrant()
+
+
+@receiver(signals.post_save, sender=models.DocumentAccess)
+@receiver(signals.post_delete, sender=models.DocumentAccess)
+def creator_access_changed(sender, instance, signal, **kwargs):
+    """The proof of a creation goes when its creator is no longer the owner. A
+    bulk write sends no signal: the route checks it again."""
+    # pylint: disable-next=import-outside-toplevel
+    from .models import DocumentGestures  # noqa: PLC0415
+
+    if instance.user_id and (
+        signal is signals.post_delete or instance.role != RoleChoices.OWNER
+    ):
+        DocumentGestures.objects.filter(
+            document_id=instance.document_id, document__creator_id=instance.user_id
+        ).update(creation_proof=None)
 
 
 @receiver(signals.pre_save, sender=models.Document)

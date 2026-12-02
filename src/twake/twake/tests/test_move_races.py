@@ -60,44 +60,6 @@ def in_thread(work, name=None, start=True):
     return thread
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the date, then the effects: the race the move route closes"
-)
-def test_the_flow_in_two_steps_leaves_the_grant_after_an_exit(doc):
-    """The flow of the side service before the move is applied by Docs: it takes
-    the date, then does the effects on the grants. The exit takes its date after
-    the entry but acts before it, so the grant of the entry is posed last."""
-    entry_dated = threading.Event()
-    exit_done = threading.Event()
-    url = f"/twake/documents/{doc.pk}/"
-
-    def entry():
-        response = client().post(
-            f"{url}gestures/apply/", {"field": "move", "as_of": ENTRY}, format="json"
-        )
-        assert response.status_code == 200
-        entry_dated.set()
-        assert exit_done.wait(10)
-        response = client().post(
-            f"{url}grants/", {**DRIVE, "role": "editor"}, format="json"
-        )
-        assert response.status_code == 201
-
-    def leave():
-        assert entry_dated.wait(10)
-        response = client().post(
-            f"{url}gestures/apply/", {"field": "move", "as_of": EXIT}, format="json"
-        )
-        assert response.status_code == 200
-        for grant in drive_grants(doc):
-            client().delete(f"{url}grants/{grant.pk}/")
-        exit_done.set()
-
-    for thread in (in_thread(entry), in_thread(leave)):
-        thread.join()
-    assert drive_grants(doc) == []
-
-
 def move(doc, as_of, **payload):
     return client().post(
         f"/twake/documents/{doc.pk}/gestures/apply/",

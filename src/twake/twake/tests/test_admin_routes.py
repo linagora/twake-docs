@@ -7,7 +7,7 @@ import pytest
 from core import factories, models
 
 from twake import events
-from twake.models import Grant, ManagedAccess
+from twake.models import DocumentGestures, Grant, ManagedAccess
 
 from .conftest import outbox
 
@@ -162,9 +162,11 @@ def test_one_access_per_person_and_document(alice, bob):
 def test_shared_drive_grant_admin_routes(alice, admin_client):
     """The side service poses and removes the grant of a shared drive."""
     doc = factories.DocumentFactory(users=[(alice, "owner")], link_reach="restricted")
+    DocumentGestures.objects.create(document=doc, copied_from="k")
+    drive = {"source_id": "drive-1", "name": "Équipe", "role": "editor", "copy_key": "k"}
     response = admin_client.post(
         f"/twake/documents/{doc.pk}/grants/",
-        {"source_id": "drive-1", "name": "Équipe", "role": "editor", "member_count": 3},
+        {**drive, "member_count": 3},
         format="json",
     )
     assert response.status_code == 201, response.json()
@@ -173,7 +175,7 @@ def test_shared_drive_grant_admin_routes(alice, admin_client):
     # idempotent: same drive again updates
     response = admin_client.post(
         f"/twake/documents/{doc.pk}/grants/",
-        {"source_id": "drive-1", "name": "Équipe", "role": "editor", "member_count": 4},
+        {**drive, "member_count": 4},
         format="json",
     )
     assert response.status_code == 200

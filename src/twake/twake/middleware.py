@@ -12,7 +12,7 @@ from core import models
 from core.choices import RoleChoices
 
 from . import events, views
-from .models import Grant
+from .models import DocumentGestures, Grant
 from .rules import OwnRoleFromGrant, by_the_app
 
 
@@ -58,6 +58,7 @@ class DocumentMovedMiddleware:
             document = models.Document.objects.filter(pk=document_id).first()
             if document is not None:
                 events.emit_document(events.DOCUMENT_MOVED, document)
+                DocumentGestures.objects.filter(document=document).update(creation_proof=None)
                 # The move wiped the direct accesses of the document, the ones
                 # the grants posed with them: given back, without a second email
                 if Grant.objects.filter(document=document).exists():

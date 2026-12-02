@@ -103,7 +103,9 @@ def test_create_document_with_placement(alice, session_client):
     assert doc.get_role(alice) == "owner"
     created = outbox(events.DOCUMENT_CREATED)
     assert len(created) == 1
-    assert created[0].data["placement"] == {"instance": "alice.example", "dir_id": "d1"}
+    placement = dict(created[0].data["placement"])
+    assert placement.pop("proof")
+    assert placement == {"instance": "alice.example", "dir_id": "d1"}
     assert created[0].actor == "alice"
 
     response = session_client.post(f"{API}documents/", {}, format="json")
