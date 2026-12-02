@@ -1,0 +1,61 @@
+# Decisions
+
+Decisions taken on the Twake image of Docs (the `twake` app and the front image), oldest first. Append only: a decision that changes gets a new entry that replaces the old one and cites it. Entry format: the `twake-decisions` skill of [linagora/twake-guidelines](https://github.com/linagora/twake-guidelines/blob/main/skills/twake-decisions/SKILL.md).
+
+Categories: UX, UI, Product, Architecture, Infra, Tech.
+
+## 2026-12-01, [Architecture] A move between drives poses the grant entered with the members it carries
+
+- Decision: the move gesture takes `arrived.members` and `arrived.members_as_of`, the members of the drive entered as the stack read them. Docs writes them on the grant of that drive as the complete list at that date, before it takes back the grant of the drive left, in one recompute. Without them it takes the last complete list another document of the drive got.
+- Decided by: Crash-- (CTO)
+- Why: a member of both drives keeps her access, without a cut nor a second sharing e-mail, also when the drive entered holds no other document yet.
+- Scope: `POST /twake/documents/{id}/gestures/apply/`, field `move`. A list older than the one the grant has changes nothing, as for `PUT /twake/grants/{id}/members/`.
+
+## 2026-12-01, [Product] An administrator through a grant does not give herself a direct role
+
+- Decision: a person whose rights on a document come from a group or a drive, with no direct role of administrator or owner, cannot set her own role, neither through the access route of Docs nor by sharing the document with herself: Docs answers 403 `own_role_from_grant`. Her access follows the grant. A direct administrator still sets her own role.
+- Decided by: Crash-- (CTO)
+- Why: a role written on her own line would outlive the grant, and so the drive or the group, that gave her the right to write it.
+- Scope: `PATCH /api/v1.0/documents/{id}/accesses/{id}/` on her own access, `POST /api/v1.0/documents/{id}/accesses/` for herself and `POST /api/v1.0/twake/documents/{id}/accesses/` to her own e-mail, on the document and its subpages: a role from a grant at any level of the tree, with no direct role of administrator or owner at any level, is refused. The move of such a page (`POST /api/v1.0/documents/{id}/move/`) is refused too when it leaves the tree of the document the grant is on: moved under her own document, another drive or her root, the page would stay hers after the grant. A move that stays in that tree is allowed, she tidies the drive (extended by Crash-- (CTO), 01/12).
+
+## 2026-12-01, [Product] Sharing reaches other organisations, finding people does not
+
+- Decision: a document is shared by e-mail with anyone, in any organisation, and anyone who knows the address of a document may ask for access to it. Docs suggests no person of another organisation: its user search (`GET /api/v1.0/users/`, in every form of its router) answers an empty list, and the share dialog suggests people from the contacts of the Workplace only.
+- Decided by: Crash-- (CTO)
+- Why: one Docs serves every organisation. Knowing an address is enough to share or to ask, as with an e-mail; a search across organisations would list people one does not know.
+- Scope: the user search of Docs is closed by the twake app, without a change to Docs. Invitations and access requests are left as Docs makes them.
+
+## 2026-12-01, [Architecture] The state of a drive is given once for all its grants
+
+- Decision: the side service gives the complete list of the members of a drive in one call, `PUT /twake/grants/members/`, for every grant of that drive. A grant whose members the list does not change only takes the date of the list (`members_as_of`), without recomputing the accesses of its document; the others are written as by `PUT /twake/grants/{id}/members/`, and only they are reported.
+- Decided by: agent (orchestrator), to be confirmed by Crash-- (CTO), on a measure of docs-drive (a drive of 146 documents took 36 s per state)
+- Why: a state of a drive comes on every change of the drive and every night; its cost now follows the documents whose members change, not every document of the drive.
+- Scope: an unchanged list no longer recomputes the accesses of the documents of the drive; the night pass does (next entry).
+
+## 2026-12-01, [Architecture] The night pass recomputes the accesses of every document with grants
+
+- Decision: after asking the state of every drive, the night pass of the side service calls `POST /twake/grants/recompute/` by batches of at most 200 documents, each document in its own transaction, until `next` is null. The accesses are brought back to what the grants give, without the sharing e-mail, and the pass logs how many were restored and removed.
+- Decided by: agent (orchestrator), to be confirmed by Crash-- (CTO)
+- Why: an access removed or changed outside the grants comes back within a night, though an unchanged list of members no longer recomputes.
+- Scope: the time of the pass is bounded by `activeDeadlineSeconds` of its CronJob (3600 s in the chart); a batch is the batch size of the side service.
+
+## 2026-12-02, [Architecture] The grant of a drive on a document created there is posed against a proof
+
+- Decision: a document created with a placement gets a number used once, given with its creation event. The grant of the drive is posed only with that number, which the event of the creation of its pointer brings back, or with the key of a copy on that copy. It is used up by the grant, by a pointer created out of a drive, by a move, by a move under another document, and when the creator is no longer the owner. `POST /twake/documents/{id}/grants/` answers 403 `no_proof` otherwise.
+- Decided by: agent (orchestrator), to be confirmed by Crash-- (CTO)
+- Why: a drive gets a document from its creation there, or from a move its people are judged for, and from nothing else.
+- Scope: the admin route of the grants. The grants of groups and the moves are unchanged.
+
+## 2026-12-01, [Infra] Releases are tagged after the upstream version of Docs
+
+- Decision: a release tag is `v<upstream Docs version>-twake.<n>`, for example `v6.0.4-twake.1`. `n` starts at 1 for each upstream version.
+- Decided by: Crash-- (CTO)
+- Why: the tag says which Docs the images carry, and never takes the name of an upstream tag.
+- Scope: the `Twake` workflow publishes `twake-docs-backend` and `twake-docs-frontend` under the tag name.
+
+## 2026-12-01, [Tech] Next.js follows the upstream version
+
+- Decision: the front keeps the Next.js version of the upstream Docs it is based on (16.4.3 for v6.0.4). It moves up with the rebase on the next Docs version, not on its own.
+- Decided by: Crash-- (CTO)
+- Why: the front stays the upstream front plus the Twake layer, so each rebase on Docs stays small.
+- Scope: `src/frontend`. Local builds keep `__NEXT_AGENT_UPGRADE=security`: it only turns on the upgrade check of Next.js during the build and leaves the output unchanged. The CI does not set it.
