@@ -4,6 +4,7 @@ of 0e634097 (v10)."""
 
 import json
 
+from django.test import Client
 from django.utils import timezone
 
 import pytest
@@ -14,6 +15,8 @@ from core import factories, models
 
 from twake import events, rules, views
 from twake.models import Grant, GrantMember, ManagedAccess
+
+from .conftest import outbox
 
 pytestmark = pytest.mark.django_db
 API = "/api/v1.0/"
@@ -183,6 +186,78 @@ def test_the_role_of_an_accepted_request_is_held(alice, bob, role):
     grant.members.update(removed=True)
     views.recompute_accesses(document, notify=False)
     assert document.get_role(bob) == role
+
+
+def save_line_in_the_admin(staff, document, access, role):
+    """The form of the document in the admin of Django, one line changed."""
+    client = Client(raise_request_exception=False)
+    client.force_login(staff)
+    url = f"/admin/core/document/{document.pk}/change/"
+    page = client.get(url)
+    form = page.context["adminform"].form
+    data = {}
+    for name in form.fields:
+        value = form[name].value()
+        if value not in (None, False):
+            data[form.add_prefix(name)] = json.dumps(value) if isinstance(value, (list, dict)) else value
+    for inline in page.context["inline_admin_formsets"]:
+        management = inline.formset.management_form
+        for name in management.fields:
+            data[management.add_prefix(name)] = management[name].value() or 0
+        for line in inline.formset.initial_forms + inline.formset.extra_forms:
+            for name in line.fields:
+                value = role if line.instance.pk == access.pk and name == "role" else line[name].value()
+                if value not in (None, False):
+                    data[line.add_prefix(name)] = value
+    return client.post(url, data)
+
+
+def test_her_own_line_is_refused_in_the_admin(alice, bob):
+    document = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    bob.is_staff = bob.is_superuser = True
+    bob.save()
+    drive_on(document, bob, "administrator", "team")
+    access = models.DocumentAccess.objects.get(document=document, user=bob)
+
+    response = save_line_in_the_admin(bob, document, access, "reader")
+
+    assert (response.status_code, response.json()) == (403, {"code": "own_role_from_grant"})
+    assert document.get_role(bob) == "administrator"
+
+
+def test_the_role_staff_gives_to_another_in_the_admin_is_held(alice, bob):
+    document = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    drive_on(document, bob, "editor", "team")
+    access = models.DocumentAccess.objects.get(document=document, user=bob)
+    staff = factories.UserFactory(is_staff=True, is_superuser=True)
+
+    assert save_line_in_the_admin(staff, document, access, "owner").status_code == 302
+
+    views.recompute_accesses(document, notify=False)
+    assert document.get_role(bob) == "owner"
+
+
+def test_a_line_given_to_another_person_with_a_role_is_hers(alice, bob):
+    document = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    drive_on(document, bob, "editor", "team")
+    access = models.DocumentAccess.objects.get(document=document, user=bob)
+    carol = factories.UserFactory(email="carol@example.com")
+
+    access.user, access.role = carol, "administrator"
+    access.save()
+
+    views.recompute_accesses(document, notify=False)
+    assert (document.get_role(carol), document.get_role(bob)) == ("administrator", "editor")
+
+
+def test_an_account_with_an_access_is_deleted(alice, bob):
+    document = factories.DocumentFactory(users=[(alice, "owner"), (bob, "reader")])
+    sub, email = bob.sub, bob.email
+
+    bob.delete()
+
+    data = outbox(events.ACCESS_DELETED)[-1].data
+    assert (data["document_id"], data["sub"], data["email"]) == (str(document.pk), sub, email)
 
 
 def test_a_line_given_to_another_person_is_still_the_grants(alice, bob):
