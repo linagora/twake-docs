@@ -13,7 +13,7 @@ from core.choices import RoleChoices
 
 from . import events, views
 from .models import DocumentGestures, Grant
-from .rules import by_the_app
+from .rules import OwnRoleFromGrant, by_the_app
 
 
 class ActorMiddleware:
@@ -193,9 +193,15 @@ class RoleHeldByGrantMiddleware:
             return None
         return JsonResponse({"code": "own_role_from_grant"}, status=403)
 
+    def process_exception(self, request, exception):
+        """A view of DRF answers it itself; the admin of Django does not."""
+        if isinstance(exception, OwnRoleFromGrant):
+            return JsonResponse({"code": "own_role_from_grant"}, status=403)
+        return None
+
     def __call__(self, request):
         response = self.get_response(request)
-        asked = getattr(request, "twake_role_asked", None)
+        asked =getattr(request, "twake_role_asked", None)
         if asked in RoleChoices.values and response.status_code == 200:
             kwargs = request.resolver_match.kwargs
             hold_direct_role(kwargs.get("pk"), kwargs.get("resource_id"), asked)

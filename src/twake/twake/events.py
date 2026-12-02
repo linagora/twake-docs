@@ -180,8 +180,9 @@ def access_saved(sender, instance, created, **kwargs):
 @receiver(signals.pre_delete, sender=models.DocumentAccess)
 def access_deleting(sender, instance, **kwargs):
     # pylint: disable=unused-argument
-    # Read before the deletion: the ManagedAccess row is deleted with the access
-    instance.was_managed = managed_access(instance.pk)
+    # Read before the deletion: the ManagedAccess row is deleted with the access,
+    # and the access with its person
+    instance.deleted_data = access_data(instance)
 
 
 @receiver(signals.post_delete, sender=models.DocumentAccess)
@@ -190,14 +191,7 @@ def access_deleted(sender, instance, **kwargs):
     emit(
         ACCESS_DELETED,
         {
-            "document_id": str(instance.document_id),
-            "access_id": str(instance.pk),
-            "sub": instance.user.sub if instance.user_id else None,
-            "email": instance.user.email if instance.user_id else None,
-            "workplace_fqdn": workplace_fqdn_of(instance.user_id),
-            "team": instance.team or None,
-            "role": instance.role,
-            "managed": getattr(instance, "was_managed", False),
+            **instance.deleted_data,
             "by_grant": getattr(instance, "by_grant", False),
         },
     )
