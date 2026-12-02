@@ -2,6 +2,8 @@
 (Crash--, 01/12); the others are still managed. From the probes of the review
 of 0e634097 (v10)."""
 
+import json
+
 from django.utils import timezone
 
 import pytest
@@ -61,6 +63,96 @@ def test_an_admin_by_grant_on_the_parent_does_not_share_a_subpage_with_herself(
     grant.members.update(removed=True)
     views.recompute_accesses(parent, notify=False)
     assert child.get_role(bob) is None
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        lambda pk: str(pk).upper(),
+        lambda pk: pk.hex,
+        lambda pk: f"{{{pk}}}",
+        lambda pk: f"urn:uuid:{pk}",
+        lambda pk: pk.int,
+    ],
+)
+def test_every_form_of_her_id_is_her_own(tree, bob, form):
+    _, child, _ = tree
+
+    response = client_of(bob).post(
+        f"{API}documents/{child.pk}/accesses/",
+        {"user_id": form(bob.pk), "role": "administrator"},
+        format="json",
+    )
+
+    assert response.status_code == 403, response.content
+    assert response.json()["code"] == "own_role_from_grant"
+
+
+@pytest.mark.parametrize("bad", ["not-an-id", "0" * 33, "a_b"])
+def test_an_id_that_is_none_is_no_server_error(tree, bob, bad):
+    parent, child, _ = tree
+    client = client_of(bob)
+    body = {"target_document_id": bad, "position": "last-child"}
+    assert client.post(f"{API}documents/{child.pk}/move/", body, format="json").status_code == 403
+    for method, path in (
+        ("post", f"documents/{bad}/move/"),
+        ("post", f"documents/{bad}/leave/"),
+        ("patch", f"documents/{parent.pk}/accesses/{bad}/"),
+        ("delete", f"documents/{parent.pk}/accesses/{bad}/"),
+    ):
+        response = getattr(client, method)(f"{API}{path}", body, format="json")
+        assert response.status_code in (400, 403, 404), (path, response.content)
+
+
+@pytest.mark.parametrize("charset", ["hex", "rot13", "no-such-charset"])
+def test_a_charset_that_is_no_text_gives_nothing(tree, bob, charset):
+    _, child, _ = tree
+    body = json.dumps({"user_id": str(bob.pk), "role": "administrator"}).encode()
+
+    client = client_of(bob)
+    client.raise_request_exception = False
+    client.generic(
+        "POST",
+        f"{API}documents/{child.pk}/accesses/",
+        body.hex() if charset == "hex" else body,
+        content_type=f"application/json; charset={charset}",
+    )
+
+    assert not models.DocumentAccess.objects.filter(document=child, user=bob).exists()
+
+
+@pytest.mark.parametrize("charset", ["utf-7", "utf-16", "utf-32"])
+def test_the_body_is_read_in_its_charset(tree, bob, charset):
+    _, child, _ = tree
+    body = json.dumps({"user_id": str(bob.pk), "role": "administrator"})
+    # UTF-7 may write any character in base64, the braces of JSON too
+    raw = body.replace("{", "+AHs-").encode() if charset == "utf-7" else body.encode(charset)
+
+    response = client_of(bob).generic(
+        "POST",
+        f"{API}documents/{child.pk}/accesses/",
+        raw,
+        content_type=f"application/json; charset={charset}",
+    )
+
+    assert response.status_code == 403, response.content
+    assert not models.DocumentAccess.objects.filter(document=child, user=bob).exists()
+
+
+def test_an_email_the_database_takes_for_hers_is_hers(tree, bob):
+    """U+017F is upper cased to S by the database, and is no lower case s."""
+    parent, child, _ = tree
+    models.User.objects.filter(pk=bob.pk).update(email="bos@example.com")
+    parent.twake_grants.get().members.update(email="bos@example.com")
+
+    response = client_of(models.User.objects.get(pk=bob.pk)).post(
+        f"{API}twake/documents/{child.pk}/accesses/",
+        {"email": "boſ@example.com", "role": "administrator"},
+        format="json",
+    )
+
+    assert response.status_code in (400, 403), response.content
+    assert not models.DocumentAccess.objects.filter(document=child, user=bob).exists()
 
 
 def test_the_route_of_docs_gives_her_no_own_access_on_a_subpage(tree, bob):
