@@ -13,7 +13,7 @@ from core.choices import RoleChoices
 
 from . import events, views
 from .models import DocumentGestures, Grant
-from .rules import OwnRoleFromGrant, by_the_app
+from .rules import by_the_app
 
 
 class ActorMiddleware:
@@ -193,12 +193,6 @@ class RoleHeldByGrantMiddleware:
             return None
         return JsonResponse({"code": "own_role_from_grant"}, status=403)
 
-    def process_exception(self, request, exception):
-        """Raised out of a view of DRF, which answers it itself."""
-        if isinstance(exception, OwnRoleFromGrant):
-            return JsonResponse({"code": "own_role_from_grant"}, status=403)
-        return None
-
     def __call__(self, request):
         response = self.get_response(request)
         asked = getattr(request, "twake_role_asked", None)
@@ -252,8 +246,12 @@ def hold_direct_role(access_id, document_id, role):
             managed.delete()
             access.role = role
         else:
+            strongest = RoleChoices.max(from_grants, role)
+            if managed.previous_role == role and access.role == strongest:
+                # Held already, when the role was saved
+                return
             managed.previous_role = role
             managed.save(update_fields=["previous_role"])
-            access.role = RoleChoices.max(from_grants, role)
+            access.role = strongest
         # Saved with the same role too: its event says it is direct now
         access.save(update_fields=["role", "updated_at"])
