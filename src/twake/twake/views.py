@@ -616,6 +616,7 @@ def do_gesture(
     arrived=None,
     by_author=False,
     touches=lambda drive: True,
+    left_held=False,
 ):
     """Do a gesture as the API of Docs does it for this user. Returns the
     response that refuses it, None when done or when there is nothing to do.
@@ -647,9 +648,6 @@ def do_gesture(
     elif field == "move":
         if user is not None and not can_manage(document, user):
             return forbidden
-        # A drive a newer move took the document out of held it: its grant is
-        # gone with that move, not because it never had it
-        left_held = has_drive_grant(document, left) or bool(left and not touches(left))
         if user is None and arrived and not (
             left_held or has_drive_grant(document, arrived["source_id"])
         ):
@@ -755,13 +753,27 @@ def apply_gesture(request, document_id):
             if drive
         ]
 
+        # A date alone, or with `proven` false when nothing proves that the
+        # document was in the drive it left: it orders the moves, no more
+        def seen(drive):
+            entry = drives_at.get(drive)
+            if isinstance(entry, dict):
+                return parse_datetime(entry["at"]), entry["proven"]
+            return (parse_datetime(entry), True) if entry else (None, False)
+
         def touches(drive):
-            seen = drives_at.get(drive)
-            return seen is None or parse_datetime(seen) <= as_of
+            date = seen(drive)[0]
+            return date is None or date <= as_of
 
         if stale and not (data["field"] == "move" and any(map(touches, moved))):
             return not_applied(status.HTTP_409_CONFLICT)
         document = models.Document.objects.get(pk=document_id)
+        left = data.get("left")
+        # A drive a newer move took the document out of held it: its grant is
+        # gone with that move, not because it never had it
+        left_held = has_drive_grant(document, left) or bool(
+            left and not touches(left) and seen(left)[1]
+        )
         refused = do_gesture(
             data["field"],
             document,
@@ -771,13 +783,18 @@ def apply_gesture(request, document_id):
             data.get("arrived"),
             bool(data.get("author_email") or data.get("author_instance")),
             touches,
+            left_held,
         )
         if refused:
             return refused
         dates = {} if stale else {column: as_of}
         if data["field"] == "move":
-            for drive in filter(touches, moved):
-                drives_at[drive] = as_of.isoformat()
+            unproven_left = user is None and not left_held
+            for drive in list(filter(touches, moved)):
+                if drive == left and unproven_left and not seen(drive)[1]:
+                    drives_at[drive] = {"at": as_of.isoformat(), "proven": False}
+                else:
+                    drives_at[drive] = as_of.isoformat()
             dates["drives_at"] = drives_at
         DocumentGestures.objects.filter(pk=kept.pk).update(**dates)
     return Response({"applied": True})

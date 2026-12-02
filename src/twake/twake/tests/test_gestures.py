@@ -331,6 +331,40 @@ def test_a_move_without_a_person_poses_no_grant_on_a_document_that_was_not_in_a_
     assert date_of(doc, "moved_at") is None
 
 
+def test_leaving_a_drive_it_was_never_in_proves_nothing(admin_client, doc):
+    """The date of the move out is kept for the order, not as a proof."""
+    y = {**DRIVE, "source_id": "drive-y"}
+    assert move_without_person(admin_client, doc, as_of=T3, left="drive-x").status_code == 200
+
+    response = move_without_person(admin_client, doc, as_of=T2, left="drive-x", arrived=y)
+
+    assert (response.status_code, response.json()["reason"]) == (403, "unproven")
+    assert drive_ids(doc) == []
+    # Nor when it is left twice
+    move_without_person(admin_client, doc, as_of=T2, left="drive-x")
+    response = move_without_person(admin_client, doc, as_of=T1, left="drive-x", arrived=y)
+    assert (response.status_code, drive_ids(doc)) == (403, [])
+
+
+def test_the_date_of_an_unproven_move_out_still_orders_the_moves(admin_client, doc):
+    """drive-x to drive-y at T2, out of drive-y at T3, delivered first: drive-y
+    keeps no grant."""
+    y = {**DRIVE, "source_id": "drive-y"}
+    apply(admin_client, doc, field="move", as_of=T1, arrived=DRIVE)
+    move_without_person(admin_client, doc, as_of=T3, left="drive-y")
+    assert move_without_person(admin_client, doc, as_of=T2, left="drive-x", arrived=y).status_code == 200
+    assert drive_ids(doc) == []
+
+
+def test_a_drive_it_was_in_stays_proven_after_a_second_move_out(admin_client, doc):
+    y = {**DRIVE, "source_id": "drive-y"}
+    apply(admin_client, doc, field="move", as_of="2026-11-28T09:00:00Z", arrived=DRIVE)
+    for as_of in (T2, T3):
+        assert move_without_person(admin_client, doc, as_of=as_of, left="drive-x").status_code == 200
+    assert move_without_person(admin_client, doc, as_of=T1, left="drive-x", arrived=y).status_code == 200
+    assert drive_ids(doc) == ["drive-y"]
+
+
 def test_a_move_without_a_person_swaps_the_grant_of_the_drive_it_left(
     admin_client, doc
 ):
