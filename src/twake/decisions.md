@@ -59,3 +59,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Crash-- (CTO)
 - Why: the front stays the upstream front plus the Twake layer, so each rebase on Docs stays small.
 - Scope: `src/frontend`. Local builds keep `__NEXT_AGENT_UPGRADE=security`: it only turns on the upgrade check of Next.js during the build and leaves the output unchanged. The CI does not set it.
+
+## 2026-12-09, [Architecture] Docs in Drive is the docsng app, published from this repository
+
+- Decision: the Workplace app of Docs in Drive has the slug `docsng`, a new standalone app, and the `docs` app stays as it is. Its manifest lives in `manifest/` and is published by `publish-manifest.yml` on a `docsng-vX.Y.Z` tag. It opens the Docs named by the flag `docsng.embedded-app-url`.
+- Decided by: Crash-- (CTO)
+- Why: the `docs` app keeps working for the instances that have it, and the manifest is released with the Docs it describes.
+- Scope: `manifest/`, `.github/workflows/publish-manifest.yml`, the slug of the Twake bar. The stack config gives the token exchange of the Docs client to `registry://docsng`.
