@@ -1,0 +1,28 @@
+name: Publish manifest
+run-name: Publish docsng ${{ inputs.tag || github.ref_name }} to ${{ inputs.channel || 'dev' }}
+
+on:
+  push:
+    tags:
+      - 'docsng-v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, docsng-vX.Y.Z
+        required: true
+      channel:
+        type: choice
+        options: [beta, stable]
+        required: true
+
+jobs:
+  publish:
+    uses: linagora/twake-workflows/.github/workflows/publish-manifest.yml@eb612a1ce9868fa9f83f55fb7ec83adc32fb14a6 # v1.8.0
+    with:
+      tag: ${{ inputs.tag }}
+      channel: ${{ inputs.channel || 'dev' }}
+      tag-prefix: docsng-v
+      package-json: manifest/package.json
+    secrets:
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+      DOWNCLOUD_SSH_KEY: ${{ secrets.DOWNCLOUD_SSH_KEY }}

@@ -33,7 +33,7 @@ const BarSpace = createGlobalStyle`
 `;
 
 const APP = {
-  slug: 'docs',
+  slug: 'docsng',
   name: 'Docs',
   icon: '/twake-theme/docs-icon.svg',
   textIcon: '/twake-theme/docs-text.svg',
