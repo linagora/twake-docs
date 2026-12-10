@@ -47,6 +47,16 @@
       "action": "SHARE",
       "type": ["application/vnd.twake.docs"],
       "href": "/share/"
+    },
+    {
+      "action": "CREATE",
+      "type": ["application/vnd.twake.docs"],
+      "href": "/create/"
+    },
+    {
+      "action": "OPEN",
+      "type": ["application/vnd.twake.docs"],
+      "href": "/open/"
     }
   ],
   "pointers": [
