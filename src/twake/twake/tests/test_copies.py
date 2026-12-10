@@ -241,6 +241,49 @@ def test_a_deactivated_person_copies_nothing(admin_client, doc, alice):
     assert not DocumentGestures.objects.filter(copied_from=KEY).exists()
 
 
+def test_the_copy_of_the_owner_named_by_the_instance_is_hers(admin_client, doc, alice):
+    """The stack names the owner of the instance by its own id, unknown to Docs."""
+    response = admin_client.post(
+        f"/twake/documents/{doc.pk}/copies/",
+        {"key": KEY, "owner_instance": "https://alice.example.net", "owner_email": ""},
+        format="json",
+    )
+    assert response.status_code == 201
+    assert models.Document.objects.get(pk=response.json()["id"]).creator_id == alice.pk
+    response = copy(
+        admin_client,
+        doc,
+        sub="instance-id",
+        owner_instance="alice.example.net",
+        owner_email="ALICE@example.com",
+    )
+    assert (response.status_code, response.json()["created"]) == (200, False)
+
+
+def test_an_owner_instance_that_names_nobody_or_somebody_else_is_refused(
+    admin_client, doc
+):
+    response = copy(admin_client, doc, owner_instance="nowhere.example.net")
+    assert (response.status_code, response.json()["reason"]) == (404, "no_user")
+    response = copy(
+        admin_client, doc, owner_instance="alice.example.net", owner_email="bob@example.com"
+    )
+    assert (response.status_code, response.json()["reason"]) == (403, "forbidden")
+    twin = factories.UserFactory(sub="twin", email="alice@example.com")
+    WorkplaceUser.objects.create(user=twin, workplace_fqdn="alice.example.net")
+    response = copy(admin_client, doc, owner_instance="alice.example.net")
+    assert (response.status_code, response.json()["reason"]) == (403, "forbidden")
+    assert not DocumentGestures.objects.filter(copied_from=KEY).exists()
+
+
+def test_the_author_copies_before_the_owner_of_the_instance(admin_client, doc, bob):
+    response = copy(
+        admin_client, doc, author_email="bob@example.com", owner_instance="alice.example.net"
+    )
+    assert response.status_code == 201
+    assert models.Document.objects.get(pk=response.json()["id"]).creator_id == bob.pk
+
+
 def test_an_unknown_document_or_person_says_why(admin_client, doc):
     response = copy(admin_client, doc, sub="nobody")
     assert (response.status_code, response.json()["reason"]) == (404, "no_user")
