@@ -94,6 +94,39 @@ def test_people_are_named_by_sub_or_email(admin_client, plan):
     assert results["bob@example.com"]["entry_points"][0]["id"] == PLAN
 
 
+def test_people_are_named_by_their_instance(admin_client, alice, plan):
+    """As the owner of a gesture: the account of the instance, its email never
+    compared. The key is the instance that was sent; an instance of nobody, of
+    several accounts or with a bad port is absent."""
+    twin = factories.UserFactory(sub="twin", email="erin@example.com")
+    WorkplaceUser.objects.create(user=twin, workplace_fqdn="erin.example.net")
+    results = ask(
+        admin_client,
+        instances=[
+            "https://Bob.example.net",
+            "erin.example.net",
+            "nowhere.example.net",
+            "bob.example.net:99999",
+        ],
+        within=PLAN,
+    )
+    assert sorted(results) == ["https://Bob.example.net"]
+    assert results["https://Bob.example.net"]["entry_points"][0]["id"] == PLAN
+    results = ask(admin_client, people=["alice"], instances=["bob.example.net"])
+    assert sorted(results) == ["alice", "bob.example.net"]
+
+
+def test_people_or_instances_are_needed(admin_client):
+    response = admin_client.post("/twake/entry-points/", {}, format="json")
+    assert response.status_code == 400
+    response = admin_client.post(
+        "/twake/entry-points/",
+        {"people": ["bob"] * 100, "instances": ["bob.example.net"] * 101},
+        format="json",
+    )
+    assert response.status_code == 400
+
+
 def test_only_the_highest_document_is_an_entry_point(admin_client, bob, plan):
     """An access on a descendant is under the entry point of the ancestor, and
     the role is the strongest of the two (what `GET /documents/` shows)."""
@@ -238,5 +271,14 @@ def test_a_batch_does_not_cost_one_query_per_person(
     with django_assert_max_num_queries(16):
         results = ask(
             admin_client, people=[u.sub for u in others] + ["bob"], within=PLAN
+        )
+    assert len(results) == 21
+    for i, user in enumerate(others):
+        WorkplaceUser.objects.create(user=user, workplace_fqdn=f"u{i}.example.net")
+    with django_assert_max_num_queries(16):
+        results = ask(
+            admin_client,
+            instances=[f"u{i}.example.net" for i in range(20)] + ["bob.example.net"],
+            within=PLAN,
         )
     assert len(results) == 21

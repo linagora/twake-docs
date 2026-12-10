@@ -42,7 +42,7 @@ from core.utils.treebeard import create_tree_node_with_retry
 
 from . import events, serializers, side_service
 from .authentication import TwakeServerToServerAuthentication, find_author
-from .entry_points import drive_members_of, drives_of, find_people
+from .entry_points import drive_members_of, drives_of, find_by_instances, find_people
 from .entry_points import entry_points as compute_entry_points
 from .models import (
     DocumentGestures,
@@ -527,7 +527,10 @@ def entry_points(request):
         within = get_object_or_404(
             models.Document, pk=serializer.validated_data["within"]
         )
-    people = find_people(serializer.validated_data["people"])
+    people = {
+        **find_people(serializer.validated_data.get("people", [])),
+        **find_by_instances(serializer.validated_data.get("instances", [])),
+    }
     users = list({user.pk: user for user in people.values()}.values())
     found = compute_entry_points(users, within)
     document_ids = {doc.pk for entries, _ in found.values() for doc, *_ in entries}
