@@ -50,6 +50,8 @@ const ColorSchemeSync = ({ scheme }: { scheme: 'light' | 'dark' }) => {
   return null;
 };
 
+const FRAMED_PAGES = ['/share', '/create', '/open'];
+
 /**
  * The top bar of Twake Workplace, as in Mail and Calendar: the home of the
  * platform, the other apps and the account, read from the Workplace of the
@@ -65,8 +67,8 @@ export const TwakeBarHeader = () => {
   useCssColorTokens(sdk !== null);
   const lang = (i18n.resolvedLanguage ?? i18n.language ?? 'en').split('-')[0];
 
-  // The share page is framed by Drive, under the bar of Drive
-  if (!authenticated || !sdk || pathname === '/share') {
+  // The pages of the intents are framed by another app, under its own bar
+  if (!authenticated || !sdk || FRAMED_PAGES.includes(pathname)) {
     return null;
   }
 
