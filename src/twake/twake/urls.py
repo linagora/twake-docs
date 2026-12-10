@@ -7,7 +7,7 @@ from django.urls import path, re_path
 
 from impress.urls import urlpatterns as impress_urlpatterns
 
-from . import views
+from . import oidc, views
 
 API = f"api/{settings.API_VERSION}/twake/"
 
@@ -85,5 +85,8 @@ urlpatterns = [
         views.no_user_search,
         name="twake-no-user-search",
     ),
+    # Before the logout of Docs, which keeps the session until a callback the
+    # SSO never sends
+    path(f"api/{settings.API_VERSION}/logout/", oidc.logout, name="oidc_logout_custom"),
     *impress_urlpatterns,
 ]
