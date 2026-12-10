@@ -224,16 +224,26 @@ def test_a_move_by_the_owner_named_by_the_instance_is_applied(admin_client, in_d
     assert drive_ids(in_drive_x) == ["drive-y"]
 
 
-def test_an_owner_instance_that_names_nobody_or_somebody_else_is_refused(
-    admin_client, doc
-):
+def test_the_owner_is_not_confirmed_by_the_email_of_her_instance(admin_client, doc):
+    """The email of the instance may differ from the one the SSO gave Docs."""
+    response = apply(
+        admin_client,
+        doc,
+        field="trash",
+        as_of=T1,
+        owner_instance="alice.example.net",
+        owner_email="alice.contact@example.org",
+    )
+    assert response.status_code == 200
+    assert reload(doc).deleted_at is not None
+
+
+def test_an_owner_instance_that_names_nobody_or_several_is_refused(admin_client, doc):
     def trash(**owner):
         return apply(admin_client, doc, field="trash", as_of=T1, **owner)
 
     response = trash(owner_instance="nowhere.example.net")
     assert (response.status_code, response.json()["reason"]) == (404, "no_user")
-    response = trash(owner_instance="alice.example.net", owner_email="bob@example.com")
-    assert (response.status_code, response.json()["reason"]) == (403, "forbidden")
     twin = factories.UserFactory(sub="twin", email="alice@example.com")
     WorkplaceUser.objects.create(user=twin, workplace_fqdn="alice.example.net")
     response = trash(owner_instance="alice.example.net")

@@ -590,11 +590,12 @@ def has_drive_grant(document, source_id):
     ).exists()
 
 
-def find_author(email, instance, email_optional=False):
+def find_author(email, instance, check_email=True):
     """The active account of the person who did a gesture in Drive, found by
     their instance (an URL or a host) and confirmed by their email, which is not
-    unique in Docs. The owner of the instance may come without an email: the
-    instance names her. Returns the account, or the status and the reason of the
+    unique in Docs. The owner of the instance is not confirmed by her email: the
+    instance names her, and the email of the instance may differ from the one of
+    the SSO. Returns the account, or the status and the reason of the
     refusal: 404 no_user when no active account is on that instance, 403
     forbidden when the author is ambiguous or not who the email says."""
     host = urlparse(instance if "//" in (instance or "") else f"//{instance or ''}")
@@ -616,7 +617,7 @@ def find_author(email, instance, email_optional=False):
     if not accounts:
         return None, (status.HTTP_404_NOT_FOUND, "no_user")
     other = (email or "").lower() != (accounts[0].email or "").lower()
-    if len(accounts) > 1 or (other and (email or not email_optional)):
+    if len(accounts) > 1 or (check_email and other):
         return None, (status.HTTP_403_FORBIDDEN, "forbidden")
     return accounts[0], None
 
@@ -626,7 +627,7 @@ def find_owner(data):
     The stack names her by an id of the instance that Docs does not know: her
     instance names her, the `sub` only when the instance is not given."""
     if data.get("owner_instance"):
-        return find_author(data.get("owner_email"), data["owner_instance"], True)
+        return find_author(None, data["owner_instance"], check_email=False)
     user = models.User.objects.filter(sub=data["sub"], is_active=True).first()
     return user, None if user else (status.HTTP_404_NOT_FOUND, "no_user")
 
