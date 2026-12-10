@@ -313,7 +313,7 @@ class CopyDocumentSerializer(serializers.Serializer):
     owner_email = serializers.CharField(
         max_length=255, required=False, allow_blank=True, allow_null=True
     )
-    title =serializers.CharField(max_length=255, required=False, allow_blank=True)
+    title = serializers.CharField(max_length=255, required=False, allow_blank=True)
 
     def validate(self, attrs):
         check_author_pair(attrs)
