@@ -36,6 +36,13 @@ from core import models
 from core.api.serializers import DocumentDuplicationSerializer
 from core.api.viewsets import DocumentViewSet
 from core.choices import PRIVILEGED_ROLES, RoleChoices
+from core.services import mime_types
+from core.services.converter_services import (
+    ConversionError,
+    Converter,
+    ServiceUnavailableError,
+)
+from core.services.yhub_services import YHubError, YHubService
 from core.tasks.access import reset_service_connections_on_commit
 from core.tasks.documents import sync_service_restorations_in_cascade
 from core.utils.treebeard import create_tree_node_with_retry
@@ -131,30 +138,55 @@ def session(request):
 @permission_classes([IsAuthenticated])
 def create_document(request):
     """Create a root document, with the placement of its pointer when Drive asks
-    for it. The side service writes the pointer from the event."""
+    for it and a markdown content when another app gives one. The side service
+    writes the pointer from the event."""
     serializer = serializers.CreateDocumentSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
+    content = serializer.validated_data.get("content")
+    update = None
+    if content is not None:
+        try:
+            update = Converter().convert(content, mime_types.MARKDOWN, mime_types.YJS)
+        except ServiceUnavailableError:
+            return Response(
+                {"content": ["Could not reach the converter"]},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        except ConversionError:
+            return Response(
+                {"content": ["Could not convert content"]},
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
     placement = serializer.validated_data.get("placement")
     if placement:
         placement = {**placement, "proof": secrets.token_urlsafe(32)}
-    with transaction.atomic():
-        events.set_next_placement(placement)
-        try:
-            document = create_tree_node_with_retry(
-                lambda: models.Document.add_root(
-                    creator=request.user,
-                    title=serializer.validated_data.get("title") or None,
+    try:
+        with transaction.atomic():
+            events.set_next_placement(placement)
+            try:
+                document = create_tree_node_with_retry(
+                    lambda: models.Document.add_root(
+                        creator=request.user,
+                        title=serializer.validated_data.get("title") or None,
+                    )
                 )
+            finally:
+                events.set_next_placement(None)
+            models.DocumentAccess.objects.create(
+                document=document, user=request.user, role=RoleChoices.OWNER
             )
-        finally:
-            events.set_next_placement(None)
-        models.DocumentAccess.objects.create(
-            document=document, user=request.user, role=RoleChoices.OWNER
+            if placement:
+                DocumentGestures.objects.update_or_create(
+                    document=document, defaults={"creation_proof": placement["proof"]}
+                )
+            # After the access: the owner reads the first version yhub saves
+            if update is not None:
+                YHubService(user=request.user).create_ydoc(document, update)
+    except YHubError:
+        return Response(
+            {"content": ["Could not save the document content"]},
+            status=status.HTTP_502_BAD_GATEWAY,
         )
-        if placement:
-            DocumentGestures.objects.update_or_create(
-                document=document, defaults={"creation_proof": placement["proof"]}
-            )
     return Response({"id": str(document.pk)}, status=status.HTTP_201_CREATED)
 
 
