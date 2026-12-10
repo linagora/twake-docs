@@ -56,6 +56,8 @@ const ColorSchemeSync = ({ scheme }: { scheme: 'light' | 'dark' }) => {
  * user through the SDK. Its log out ends the session of Docs, which ends the
  * one of the SSO. Shown once the user is signed in to Docs.
  */
+const FRAMED_PAGES = ['/share', '/create', '/open'];
+
 export const TwakeBarHeader = () => {
   const { authenticated } = useAuth();
   const { sdk, status } = usePlatform();
@@ -65,8 +67,8 @@ export const TwakeBarHeader = () => {
   useCssColorTokens(sdk !== null);
   const lang = (i18n.resolvedLanguage ?? i18n.language ?? 'en').split('-')[0];
 
-  // The share page is framed by Drive, under the bar of Drive
-  if (!authenticated || !sdk || pathname === '/share') {
+  // The pages of the intents are framed by another app, under its own bar
+  if (!authenticated || !sdk || FRAMED_PAGES.includes(pathname)) {
     return null;
   }
 

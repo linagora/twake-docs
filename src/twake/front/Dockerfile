@@ -8,7 +8,7 @@
 FROM lasuite/impress-frontend:v6.0.4
 COPY --chown=1000:1000 . /app/
 
-# The origins that may frame the share page (`frame-ancestors` sources, such
+# The origins that may frame the intent pages (`frame-ancestors` sources, such
 # as `https://*.example.com`). Empty: the https siblings of the host of Docs
 # (docs.example.com -> https://*.example.com).
 ENV TWAKE_SHARE_FRAME_ANCESTORS=""
@@ -37,8 +37,10 @@ exec nginx -g 'daemon off;'
 EOF
 CMD ["twake-front"]
 
-# The upstream server, plus the share page of the SHARE intent, which Drive
-# frames: every other page still refuses any frame.
+# The upstream server, plus the pages of the intents the apps of the Workplace
+# frame (SHARE from Drive, CREATE and OPEN from Chat): every other page still
+# refuses any frame. The open page shows the document itself, without the
+# rest of Docs.
 COPY <<'EOF' /etc/nginx/conf.d/default.conf
 include /tmp/twake-ancestors.conf;
 
@@ -73,7 +75,7 @@ server {
       add_header X-Frame-Options DENY always;
   }
 
-  location /share/ {
+  location ~ ^/(share|create|open)/ {
       try_files $uri $uri/index.html =404;
 
       add_header Cache-Control "no-cache";
