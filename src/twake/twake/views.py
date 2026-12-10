@@ -11,7 +11,7 @@ import secrets
 import time
 from collections import defaultdict
 from functools import partial
-from urllib.parse import urlencode, urlparse
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -41,7 +41,7 @@ from core.tasks.documents import sync_service_restorations_in_cascade
 from core.utils.treebeard import create_tree_node_with_retry
 
 from . import events, serializers, side_service
-from .authentication import TwakeServerToServerAuthentication
+from .authentication import TwakeServerToServerAuthentication, find_author
 from .entry_points import drive_members_of, drives_of, find_people
 from .entry_points import entry_points as compute_entry_points
 from .models import (
@@ -588,38 +588,6 @@ def has_drive_grant(document, source_id):
     return bool(source_id) and document.twake_grants.filter(
         source_kind=SourceKind.SHARED_DRIVE, source_id=source_id
     ).exists()
-
-
-def find_author(email, instance, check_email=True):
-    """The active account of the person who did a gesture in Drive, found by
-    their instance (an URL or a host) and confirmed by their email, which is not
-    unique in Docs. The owner of the instance is not confirmed by her email: the
-    instance names her, and the email of the instance may differ from the one of
-    the SSO. Returns the account, or the status and the reason of the
-    refusal: 404 no_user when no active account is on that instance, 403
-    forbidden when the author is ambiguous or not who the email says."""
-    host = urlparse(instance if "//" in (instance or "") else f"//{instance or ''}")
-    if not instance or not host.hostname:
-        return None, (status.HTTP_403_FORBIDDEN, "forbidden")
-    # An instance with a port is kept with its port: "alice.example.net:4660"
-    try:
-        port = host.port
-    except ValueError:
-        # No retry would read it better: a bad request, not a 500
-        return None, (status.HTTP_400_BAD_REQUEST, "invalid_instance")
-    names = {host.hostname}
-    if port:
-        names.add(f"{host.hostname}:{port}")
-    fqdn = Q()
-    for name in names:
-        fqdn |= Q(twake_workplace__workplace_fqdn__iexact=name)
-    accounts = list(models.User.objects.filter(fqdn, is_active=True)[:2])
-    if not accounts:
-        return None, (status.HTTP_404_NOT_FOUND, "no_user")
-    other = (email or "").lower() != (accounts[0].email or "").lower()
-    if len(accounts) > 1 or (check_email and other):
-        return None, (status.HTTP_403_FORBIDDEN, "forbidden")
-    return accounts[0], None
 
 
 def find_owner(data):
