@@ -66,3 +66,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Crash-- (CTO)
 - Why: the `docs` app keeps working for the instances that have it, and the manifest is released with the Docs it describes.
 - Scope: `manifest/`, `.github/workflows/publish-manifest.yml`, the slug of the Twake bar. The stack config gives the token exchange of the Docs client to `registry://docsng`.
+
+## 2026-12-10, [Architecture] Docs asks the side service whether a shared group exists
+
+- Decision: before it poses a group grant, Docs asks the side service (`TWAKE_SIDE_SERVICE_URL`, `TWAKE_SIDE_SERVICE_TOKEN`) instead of ldap-rest. A no is a 400 `unknown_group`, anything else a 503 `directory_unavailable`.
+- Decided by: Crash-- (CTO) for Docs not calling ldap-rest; agent (orchestrator) for the route, to be confirmed by Crash-- (CTO)
+- Why: only the side service holds the HMAC key of ldap-rest.
+- Scope: the group grant of `POST .../grants/`. The side service is deployed first.
