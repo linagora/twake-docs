@@ -260,15 +260,23 @@ def test_the_copy_of_the_owner_named_by_the_instance_is_hers(admin_client, doc, 
     assert (response.status_code, response.json()["created"]) == (200, False)
 
 
-def test_an_owner_instance_that_names_nobody_or_somebody_else_is_refused(
-    admin_client, doc
+def test_the_owner_is_not_confirmed_by_the_email_of_her_instance(
+    admin_client, doc, alice
 ):
+    """The email of the instance may differ from the one the SSO gave Docs."""
+    response = copy(
+        admin_client,
+        doc,
+        owner_instance="alice.example.net",
+        owner_email="alice.contact@example.org",
+    )
+    assert response.status_code == 201
+    assert models.Document.objects.get(pk=response.json()["id"]).creator_id == alice.pk
+
+
+def test_an_owner_instance_that_names_nobody_or_several_is_refused(admin_client, doc):
     response = copy(admin_client, doc, owner_instance="nowhere.example.net")
     assert (response.status_code, response.json()["reason"]) == (404, "no_user")
-    response = copy(
-        admin_client, doc, owner_instance="alice.example.net", owner_email="bob@example.com"
-    )
-    assert (response.status_code, response.json()["reason"]) == (403, "forbidden")
     twin = factories.UserFactory(sub="twin", email="alice@example.com")
     WorkplaceUser.objects.create(user=twin, workplace_fqdn="alice.example.net")
     response = copy(admin_client, doc, owner_instance="alice.example.net")
