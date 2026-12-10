@@ -15,6 +15,10 @@ class TwakeMixin:
 
     ROOT_URLCONF = "twake.urls"
 
+    # The back-channel logout of the SSO finds the session to end in the
+    # database: it refuses a cache-only engine.
+    SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
+
     # 30 days instead of the 7 upstream: a recipient who has no Docs account yet
     # gets it from the Workplace, days later (story I4).
     INVITATION_VALIDITY_DURATION = values.PositiveIntegerValue(
