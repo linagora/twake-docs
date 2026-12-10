@@ -1,4 +1,4 @@
-import { Button } from '@gouvfr-lasuite/ui-components';
+import { Button, TreeProvider } from '@gouvfr-lasuite/ui-components';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -16,6 +16,7 @@ import {
   useTrans,
 } from '@/docs/doc-management';
 import { ButtonAccessRequest } from '@/docs/doc-share';
+import { getDocChildren, subPageToTree } from '@/features/docs/doc-tree/';
 
 import { FramedMessage } from './FramedMessage';
 
@@ -69,7 +70,24 @@ export const FramedDoc = ({ id, url }: FramedDocProps) => {
   if (!doc) {
     return <Loading />;
   }
-  return <FramedEditor doc={doc} url={url} />;
+  return (
+    <TreeProvider
+      initialNodeId={doc.id}
+      onLoadChildren={async (docId: string, page: number) => {
+        const children = await getDocChildren({ docId, page });
+        return {
+          children: subPageToTree(children.results),
+          pagination: {
+            currentPage: page,
+            hasMore: !!children.next,
+            totalCount: children.count,
+          },
+        };
+      }}
+    >
+      <FramedEditor doc={doc} url={url} />
+    </TreeProvider>
+  );
 };
 
 const FramedEditor = ({ doc, url }: { doc: Doc; url: string }) => {
@@ -90,7 +108,8 @@ const FramedEditor = ({ doc, url }: { doc: Doc; url: string }) => {
             $align="center"
             $justify="space-between"
             $gap="base"
-            $padding={{ vertical: 'base' }}
+            // The app that frames the document draws its close button there
+            $padding={{ vertical: 'base', right: 'xl' }}
           >
             <Text as="h1" $size="h3" $margin="0">
               {doc.title || untitledDocument}
