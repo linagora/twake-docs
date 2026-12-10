@@ -36,6 +36,10 @@ class CreateDocumentSerializer(serializers.Serializer):
 
     title = serializers.CharField(max_length=255, required=False, allow_blank=True)
     placement = PlacementSerializer(required=False)
+    # Markdown, as the CREATE intent of another app gives it
+    content = serializers.CharField(
+        max_length=100_000, required=False, trim_whitespace=False
+    )
 
 
 class GrantSerializer(serializers.ModelSerializer):
