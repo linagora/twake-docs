@@ -9,7 +9,8 @@ from core import models
 from core.api.utils import filter_root_paths
 from core.choices import RoleChoices
 
-from .models import Grant, GrantMember, SourceKind
+from .authentication import instance_names
+from .models import Grant, GrantMember, SourceKind, WorkplaceUser
 
 
 def find_people(identifiers):
@@ -33,6 +34,32 @@ def find_people(identifiers):
             found[identifier] = by_sub[identifier]
         elif identifier.lower() in by_email:
             found[identifier.lower()] = by_email[identifier.lower()]
+    return found
+
+
+def find_by_instances(instances):
+    """The active users named by their instance, by instance as sent, the way
+    the owner of a gesture is found: the only account of the instance, its
+    email never compared. An instance of nobody, of several accounts or that is
+    none is left out."""
+    wanted = {}
+    for instance in set(instances):
+        names, refusal = instance_names(instance)
+        if not refusal:
+            wanted[instance] = names
+    accounts = defaultdict(dict)
+    # Written in lowercase (WorkplaceUser.save): an exact match keeps the index
+    for workplace in WorkplaceUser.objects.select_related("user").filter(
+        workplace_fqdn__in=set().union(*wanted.values()), user__is_active=True
+    ):
+        accounts[workplace.workplace_fqdn][workplace.user_id] = workplace.user
+    found = {}
+    for instance, names in wanted.items():
+        users = {}
+        for name in names:
+            users.update(accounts[name])
+        if len(users) == 1:
+            found[instance] = next(iter(users.values()))
     return found
 
 

@@ -29,14 +29,9 @@ def is_service_token(token):
     )
 
 
-def find_author(email, instance, check_email=True):
-    """The active account of the person who did a gesture in Drive, found by
-    their instance (an URL or a host) and confirmed by their email, which is not
-    unique in Docs. The owner of the instance is not confirmed by her email: the
-    instance names her, and the email of the instance may differ from the one of
-    the SSO. Returns the account, or the status and the reason of the
-    refusal: 404 no_user when no active account is on that instance, 403
-    forbidden when the author is ambiguous or not who the email says."""
+def instance_names(instance):
+    """The lowercase names an instance (an URL or a host) is stored under, or
+    the status and the reason of the refusal of an instance that is none."""
     host = urlparse(instance if "//" in (instance or "") else f"//{instance or ''}")
     if not instance or not host.hostname:
         return None, (status.HTTP_403_FORBIDDEN, "forbidden")
@@ -49,6 +44,20 @@ def find_author(email, instance, check_email=True):
     names = {host.hostname}
     if port:
         names.add(f"{host.hostname}:{port}")
+    return names, None
+
+
+def find_author(email, instance, check_email=True):
+    """The active account of the person who did a gesture in Drive, found by
+    their instance (an URL or a host) and confirmed by their email, which is not
+    unique in Docs. The owner of the instance is not confirmed by her email: the
+    instance names her, and the email of the instance may differ from the one of
+    the SSO. Returns the account, or the status and the reason of the
+    refusal: 404 no_user when no active account is on that instance, 403
+    forbidden when the author is ambiguous or not who the email says."""
+    names, refusal = instance_names(instance)
+    if refusal:
+        return None, refusal
     fqdn = Q()
     for name in names:
         fqdn |= Q(twake_workplace__workplace_fqdn=name)

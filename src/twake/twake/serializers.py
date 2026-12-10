@@ -159,12 +159,22 @@ class UserSettingsSerializer(serializers.Serializer):
 
 
 class EntryPointsSerializer(serializers.Serializer):
-    """`POST /twake/entry-points/`: up to a batch of people, a tree or not."""
+    """`POST /twake/entry-points/`: up to a batch of people, named by `sub` or
+    email, or by their instance, a tree or not."""
 
     people = serializers.ListField(
-        child=serializers.CharField(max_length=255), min_length=1, max_length=200
+        child=serializers.CharField(max_length=255), required=False, max_length=200
+    )
+    instances = serializers.ListField(
+        child=serializers.CharField(max_length=255), required=False, max_length=200
     )
     within = serializers.UUIDField(required=False)
+
+    def validate(self, attrs):
+        size = len(attrs.get("people", [])) + len(attrs.get("instances", []))
+        if not 0 < size <= 200:
+            raise serializers.ValidationError("From 1 to 200 people or instances.")
+        return attrs
 
 
 class MemberSerializer(serializers.Serializer):
