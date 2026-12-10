@@ -40,7 +40,7 @@ from core.tasks.access import reset_service_connections_on_commit
 from core.tasks.documents import sync_service_restorations_in_cascade
 from core.utils.treebeard import create_tree_node_with_retry
 
-from . import directory, events, serializers
+from . import events, serializers, side_service
 from .authentication import TwakeServerToServerAuthentication
 from .entry_points import drive_members_of, drives_of, find_people
 from .entry_points import entry_points as compute_entry_points
@@ -359,8 +359,10 @@ def grants(request, document_id):
             "A group of another organization cannot be shared with."
         )
     try:
-        known = directory.group_exists(data["organization_id"], data["external_id"])
-    except directory.DirectoryUnavailable:
+        known = side_service.group_exists(
+            data["organization_id"], data["external_id"]
+        )
+    except side_service.DirectoryUnavailable:
         return Response(
             {"code": "directory_unavailable"},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,

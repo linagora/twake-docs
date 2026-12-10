@@ -93,7 +93,7 @@ class GroupGrantSerializer(serializers.Serializer):
     )
 
     def validate_external_id(self, value):
-        # A segment of the URL of ldap-rest: "." or ".." would be dropped there
+        # A segment of a URL to the directory: "." or ".." would be dropped there
         if value.strip() in (".", ".."):
             raise serializers.ValidationError("Not an id of a group.")
         return value

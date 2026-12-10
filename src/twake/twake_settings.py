@@ -29,13 +29,14 @@ class TwakeMixin:
     TWAKE_AMQP_EXCHANGE = values.Value(
         "activity", environ_name="TWAKE_AMQP_EXCHANGE", environ_prefix=None
     )
-    # Where a group shared with is checked to belong to the organization.
-    # Empty: no group can be shared with.
-    TWAKE_LDAP_REST_URL = values.Value(
-        "", environ_name="TWAKE_LDAP_REST_URL", environ_prefix=None
+    # The side service, which checks that a group shared with belongs to the
+    # organization, and the API_TOKEN it expects. Empty: no group can be
+    # shared with.
+    TWAKE_SIDE_SERVICE_URL = values.Value(
+        "", environ_name="TWAKE_SIDE_SERVICE_URL", environ_prefix=None
     )
-    TWAKE_LDAP_REST_TOKEN = values.Value(
-        "", environ_name="TWAKE_LDAP_REST_TOKEN", environ_prefix=None
+    TWAKE_SIDE_SERVICE_TOKEN = values.Value(
+        "", environ_name="TWAKE_SIDE_SERVICE_TOKEN", environ_prefix=None
     )
     # The look of Twake: the sheet is served by the front of the fork
     # (public/twake-theme, /twake/ being the admin routes of this app), the

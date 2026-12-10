@@ -13,8 +13,7 @@ from rest_framework.test import APIClient
 
 from core import factories, models
 
-from twake import directory as directory_module
-from twake import events, views
+from twake import events, side_service, views
 from twake.models import Grant, ManagedAccess, Outbox, WorkplaceUser
 from twake.relay import Relay, purge_sent
 
@@ -91,7 +90,7 @@ def test_a_group_the_directory_does_not_know_in_the_organization_is_refused(
 
 
 def test_a_group_grant_waits_for_the_directory(doc, alice, directory):
-    directory.side_effect = directory_module.DirectoryUnavailable("timeout")
+    directory.side_effect = side_service.DirectoryUnavailable("timeout")
 
     response = post_group(alice, doc)
 
@@ -101,7 +100,7 @@ def test_a_group_grant_waits_for_the_directory(doc, alice, directory):
 
 @pytest.mark.parametrize("dots", [".", ".."])
 def test_a_dot_segment_is_no_group_id(doc, alice, directory, dots):
-    """The URL would drop it and ask ldap-rest for the organization itself."""
+    """The URL would drop it and ask about the organization itself."""
     response = post_group(alice, doc, external_id=dots)
 
     assert response.status_code == 400

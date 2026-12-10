@@ -36,7 +36,7 @@ def mock_indexer():
 @pytest.fixture(autouse=True)
 def directory():
     """Every group exists in ldap-rest, unless a test says otherwise."""
-    with mock.patch("twake.directory.group_exists", return_value=True) as exists:
+    with mock.patch("twake.side_service.group_exists", return_value=True) as exists:
         yield exists
 
 
