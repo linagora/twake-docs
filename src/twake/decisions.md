@@ -73,3 +73,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Crash-- (CTO) for Docs not calling ldap-rest; agent (orchestrator) for the route, to be confirmed by Crash-- (CTO)
 - Why: only the side service holds the HMAC key of ldap-rest.
 - Scope: the group grant of `POST .../grants/`. The side service is deployed first.
+
+## 2026-12-10, [Architecture] Other apps create and open documents through the CREATE and OPEN intents
+
+- Decision: docsng declares CREATE and OPEN on `application/vnd.twake.docs`. `/create/` takes a title and a markdown content, creates the document with `POST /twake/documents/` and gives back its id and address; it shows no form. `/open/` takes the address of a document of this Docs and shows it alone: its title, its editor, « Open in a new tab », and the access request when the user has no access; nothing in the frame leads to another page of Docs. Both pages may be framed by the same origins as `/share/`; the page of a document itself still refuses any frame.
+- Decided by: Crash-- (CTO) for creating from Chat and opening its links in Chat; agent (orchestrator) for the contract, to be confirmed by Crash-- (CTO)
+- Why: the app asking (Chat) knows neither the API nor the address format of Docs, and the content reaches Docs through the frame, never through the stack.
+- Scope: `content` is converted by the converter of Docs and seeded through yhub in the transaction of the creation, at most 100 000 characters. A document created this way has no placement: the side service files it as one created in Docs.
