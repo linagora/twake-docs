@@ -182,6 +182,78 @@ def test_an_unknown_document_or_person_says_why(admin_client, doc):
     assert (response.status_code, response.json()["reason"]) == (404, "no_user")
 
 
+def test_the_owner_is_found_by_the_instance_whatever_the_sub(admin_client, doc):
+    """The stack names the owner of the instance by its own id, unknown to Docs."""
+    response = admin_client.post(
+        f"/twake/documents/{doc.pk}/gestures/apply/",
+        {
+            "field": "trash",
+            "as_of": T1,
+            "owner_instance": "https://alice.example.net",
+            "owner_email": None,
+        },
+        format="json",
+    )
+    assert (response.status_code, response.json()) == (200, {"applied": True})
+    assert reload(doc).deleted_at is not None
+    response = apply(
+        admin_client,
+        doc,
+        sub="instance-id",
+        field="restore",
+        as_of=T2,
+        owner_instance="alice.example.net",
+        owner_email="Alice@example.com",
+    )
+    assert response.status_code == 200
+    assert reload(doc).deleted_at is None
+
+
+def test_a_move_by_the_owner_named_by_the_instance_is_applied(admin_client, in_drive_x):
+    response = apply(
+        admin_client,
+        in_drive_x,
+        sub="instance-id",
+        field="move",
+        as_of=T2,
+        left="drive-x",
+        arrived=Y,
+        owner_instance="alice.example.net",
+    )
+    assert response.status_code == 200
+    assert drive_ids(in_drive_x) == ["drive-y"]
+
+
+def test_an_owner_instance_that_names_nobody_or_somebody_else_is_refused(
+    admin_client, doc
+):
+    def trash(**owner):
+        return apply(admin_client, doc, field="trash", as_of=T1, **owner)
+
+    response = trash(owner_instance="nowhere.example.net")
+    assert (response.status_code, response.json()["reason"]) == (404, "no_user")
+    response = trash(owner_instance="alice.example.net", owner_email="bob@example.com")
+    assert (response.status_code, response.json()["reason"]) == (403, "forbidden")
+    twin = factories.UserFactory(sub="twin", email="alice@example.com")
+    WorkplaceUser.objects.create(user=twin, workplace_fqdn="alice.example.net")
+    response = trash(owner_instance="alice.example.net")
+    assert (response.status_code, response.json()["reason"]) == (403, "forbidden")
+    assert reload(doc).deleted_at is None
+
+
+def test_the_author_acts_before_the_owner_of_the_instance(admin_client, doc):
+    response = apply(
+        admin_client,
+        doc,
+        field="trash",
+        as_of=T1,
+        author_email="bob@example.com",
+        owner_instance="alice.example.net",
+    )
+    assert response.status_code == 403
+    assert reload(doc).deleted_at is None
+
+
 def test_the_payload_is_checked(admin_client, doc):
     assert apply(admin_client, doc, field="other", as_of=T1).status_code == 400
     assert apply(admin_client, doc, field="trash").status_code == 400

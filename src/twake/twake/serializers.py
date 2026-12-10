@@ -268,7 +268,8 @@ def check_author_pair(attrs):
 
 class ApplyGestureSerializer(serializers.Serializer):
     """`POST /twake/documents/{id}/gestures/apply/`: a gesture done in Drive, by
-    the person with this `sub`. A move names the drive it left and the one it
+    its author, else by the owner of the instance it was done on, else by the
+    person with this `sub`. A move names the drive it left and the one it
     arrived in."""
 
     field = serializers.ChoiceField(choices=["trash", "restore", "title", "move"])
@@ -279,6 +280,10 @@ class ApplyGestureSerializer(serializers.Serializer):
     arrived = ArrivedDriveSerializer(required=False)
     author_email = serializers.CharField(max_length=255, required=False)
     author_instance = serializers.CharField(max_length=255, required=False)
+    owner_instance = serializers.CharField(max_length=255, required=False)
+    owner_email = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, allow_null=True
+    )
 
     def validate(self, attrs):
         check_author_pair(attrs)
@@ -286,6 +291,7 @@ class ApplyGestureSerializer(serializers.Serializer):
             attrs["field"] == "move"
             or "author_email" in attrs
             or "author_instance" in attrs
+            or "owner_instance" in attrs
         )
         needed = [] if named else ["sub"]
         if attrs["field"] == "title":
@@ -303,11 +309,15 @@ class CopyDocumentSerializer(serializers.Serializer):
     sub = serializers.CharField(max_length=255, required=False)
     author_email = serializers.CharField(max_length=255, required=False)
     author_instance = serializers.CharField(max_length=255, required=False)
-    title = serializers.CharField(max_length=255, required=False, allow_blank=True)
+    owner_instance = serializers.CharField(max_length=255, required=False)
+    owner_email = serializers.CharField(
+        max_length=255, required=False, allow_blank=True, allow_null=True
+    )
+    title =serializers.CharField(max_length=255, required=False, allow_blank=True)
 
     def validate(self, attrs):
         check_author_pair(attrs)
-        named = "author_email" in attrs or "author_instance" in attrs
+        named = {"author_email", "author_instance", "owner_instance"} & attrs.keys()
         if "sub" not in attrs and not named:
             raise serializers.ValidationError({"sub": ["This field is required."]})
         return attrs

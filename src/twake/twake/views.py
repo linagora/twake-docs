@@ -590,10 +590,11 @@ def has_drive_grant(document, source_id):
     ).exists()
 
 
-def find_author(email, instance):
+def find_author(email, instance, email_optional=False):
     """The active account of the person who did a gesture in Drive, found by
     their instance (an URL or a host) and confirmed by their email, which is not
-    unique in Docs. Returns the account, or the status and the reason of the
+    unique in Docs. The owner of the instance may come without an email: the
+    instance names her. Returns the account, or the status and the reason of the
     refusal: 404 no_user when no active account is on that instance, 403
     forbidden when the author is ambiguous or not who the email says."""
     host = urlparse(instance if "//" in (instance or "") else f"//{instance or ''}")
@@ -614,9 +615,20 @@ def find_author(email, instance):
     accounts = list(models.User.objects.filter(fqdn, is_active=True)[:2])
     if not accounts:
         return None, (status.HTTP_404_NOT_FOUND, "no_user")
-    if len(accounts) > 1 or (email or "").lower() != (accounts[0].email or "").lower():
+    other = (email or "").lower() != (accounts[0].email or "").lower()
+    if len(accounts) > 1 or (other and (email or not email_optional)):
         return None, (status.HTTP_403_FORBIDDEN, "forbidden")
     return accounts[0], None
+
+
+def find_owner(data):
+    """The owner of the instance a gesture was done on, as find_author answers.
+    The stack names her by an id of the instance that Docs does not know: her
+    instance names her, the `sub` only when the instance is not given."""
+    if data.get("owner_instance"):
+        return find_author(data.get("owner_email"), data["owner_instance"], True)
+    user = models.User.objects.filter(sub=data["sub"], is_active=True).first()
+    return user, None if user else (status.HTTP_404_NOT_FOUND, "no_user")
 
 
 def do_gesture(
@@ -741,10 +753,10 @@ def apply_gesture(request, document_id):
         user, refusal = find_author(data.get("author_email"), data.get("author_instance"))
         if refusal and refusal[0] == status.HTTP_400_BAD_REQUEST:
             return not_applied(*refusal)
-    elif data.get("sub"):
-        user = models.User.objects.filter(sub=data["sub"], is_active=True).first()
-        if user is None:
-            return not_applied(status.HTTP_404_NOT_FOUND, "no_user")
+    elif data.get("owner_instance") or data.get("sub"):
+        user, refusal = find_owner(data)
+        if refusal:
+            return not_applied(*refusal)
     column = GESTURE_DATES[data["field"]]
     with transaction.atomic():
         kept, _ = DocumentGestures.objects.select_for_update().get_or_create(
@@ -845,9 +857,9 @@ def copy_document(request, document_id):
         if refusal:
             return not_applied(*refusal)
     else:
-        user = models.User.objects.filter(sub=data["sub"], is_active=True).first()
-        if user is None:
-            return not_applied(status.HTTP_404_NOT_FOUND, "no_user")
+        user, refusal = find_owner(data)
+        if refusal:
+            return not_applied(*refusal)
     if (response := known(user)) is not None:
         return response
     source = models.Document.objects.filter(pk=document_id).first()
