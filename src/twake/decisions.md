@@ -80,3 +80,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Crash-- (CTO) for creating from Chat and opening its links in Chat; agent (orchestrator) for the contract, to be confirmed by Crash-- (CTO)
 - Why: the app asking (Chat) knows neither the API nor the address format of Docs, and the content reaches Docs through the frame, never through the stack.
 - Scope: `content` is converted by the converter of Docs and seeded through yhub in the transaction of the creation, at most 100 000 characters. A document created this way has no placement: the side service files it as one created in Docs.
+
+## 2026-12-23, [Product] The pointers of docsng land in a "Docs" folder
+
+- Decision: the manifest of docsng declares `magic_folder: "Docs"`, the folder at the root of a Drive where cozy-stack puts a personal pointer that names no folder. The name is not translated: Docs is the name of the product.
+- Decided by: agent, to be confirmed by Crash-- (CTO).
+- Why: cozy-stack takes this folder from the manifest of the app that declares the pointer type, without a fallback, so without it no personal pointer is created. "Docs" is the folder the side service already names by default (`POINTER_FOLDER`) and the one the test stacks use.
+- Scope: `manifest/manifest.webapp`. cozy-stack creates the folder at the first pointer, keeps its id and never renames it; a folder of the same name already there is left alone and the new one is named "Docs (1)".
