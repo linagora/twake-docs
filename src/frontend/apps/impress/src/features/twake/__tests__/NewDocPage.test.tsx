@@ -7,14 +7,14 @@ import { AppWrapper } from '@/tests/utils';
 import Page from '../../../pages/docs/new';
 
 const search = vi.hoisted(() => ({ current: '' }));
-const push = vi.hoisted(() => vi.fn());
+const replace = vi.hoisted(() => vi.fn());
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search.current),
 }));
 
 vi.mock('next/router', () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ replace }),
 }));
 
 vi.mock('@/features/auth', async () => ({
@@ -36,7 +36,7 @@ describe('/docs/new', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     fetchMock.hardReset();
-    push.mockClear();
+    replace.mockClear();
   });
 
   it.each([
@@ -71,7 +71,7 @@ describe('/docs/new', () => {
 
     render(<Page />, { wrapper: AppWrapper });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/placed'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/docs/placed'));
   });
 
   it('creates without reading any session in a build outside Twake', async () => {
@@ -80,7 +80,7 @@ describe('/docs/new', () => {
 
     render(<Page />, { wrapper: AppWrapper });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/plain'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/docs/plain'));
     expect(fetchMock.callHistory.called(SESSION)).toBe(false);
   });
 
@@ -95,7 +95,7 @@ describe('/docs/new', () => {
 
     render(<Page />, { wrapper: AppWrapper });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/plain'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/docs/plain'));
     expect(
       fetchMock.callHistory.called(`${API}documents/plain/link-configuration/`),
     ).toBe(false);
@@ -107,6 +107,6 @@ describe('/docs/new', () => {
 
     render(<Page />, { wrapper: AppWrapper });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/plain'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/docs/plain'));
   });
 });
