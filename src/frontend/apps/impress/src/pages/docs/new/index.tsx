@@ -51,7 +51,8 @@ const Page: NextPageWithLayout = () => {
 
   const redirectToDoc = useCallback(
     (docId: string) => {
-      void router.push(`/docs/${docId}`);
+      // replace: Back must not land on this page again, it creates on each load
+      void router.replace(`/docs/${docId}`);
     },
     [router],
   );
