@@ -3,6 +3,7 @@
 import uuid
 
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 
 from rest_framework import exceptions
@@ -12,7 +13,7 @@ from core import models
 from core.choices import RoleChoices
 
 from . import events, views
-from .models import DocumentGestures, Grant
+from .models import DocumentGestures, Grant, workplace_fqdn_of
 from .rules import OwnRoleFromGrant, by_the_app
 
 
@@ -124,10 +125,23 @@ class LeaveHeldByGrantMiddleware:
                 {
                     grant.name or grant.source_id
                     for grant in Grant.objects.filter(
+                        Q(
+                            members__email__in=[
+                                access.user.email.lower() for access, _, _ in held
+                            ]
+                        )
+                        | Q(
+                            members__workplace_fqdn__in=list(
+                                filter(
+                                    None,
+                                    (
+                                        workplace_fqdn_of(access.user_id)
+                                        for access, _, _ in held
+                                    ),
+                                )
+                            )
+                        ),
                         document__in=[access.document for access, _, _ in held],
-                        members__email__in=[
-                            access.user.email.lower() for access, _, _ in held
-                        ],
                         members__removed=False,
                     )
                 }

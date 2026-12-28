@@ -24,6 +24,7 @@ pytestmark = pytest.mark.django_db
 T0 = "2026-11-27T10:00:00.000Z"
 T1 = "2026-11-27T10:00:01.000Z"
 T2 = "2026-11-27T10:00:02.000Z"
+T3 = "2026-11-27T10:00:03.000Z"
 PLAN = "0b85f827-af0f-4696-991d-45566e4cedba"
 GROUP = "b2b-group-7fa0a3f55d63964b97c1d79556dcfcb9"
 DRIVE = "b6108553462e0839383f0ee5400371e0"
@@ -101,6 +102,20 @@ def post(client, at, add=(), remove=(), source=GROUP):
         {
             "source_kind": "group",
             "source_id": source,
+            "at": at,
+            "add": list(add),
+            "remove": list(remove),
+        },
+        format="json",
+    )
+
+
+def post_drive(client, at, add=(), remove=()):
+    return client.post(
+        "/twake/grants/members/",
+        {
+            "source_kind": "shared_drive",
+            "source_id": DRIVE,
             "at": at,
             "add": list(add),
             "remove": list(remove),
@@ -302,8 +317,31 @@ def test_a_member_whose_instance_changed_is_written(admin_client, drive, bob_use
 
     put_source(admin_client, T1, [{**BOB, "workplace_fqdn": "bob2.example.net"}])
 
-    member = GrantMember.objects.get(grant=drive, email=BOB["email"])
-    assert member.workplace_fqdn == "bob2.example.net"
+    # The row of the former instance no longer gives access
+    live = drive.members.filter(removed=False)
+    assert list(live.values_list("email", "workplace_fqdn")) == [
+        (BOB["email"], "bob2.example.net")
+    ]
+
+
+def test_an_email_never_gives_the_drive_to_the_account_of_another_instance(
+    admin_client, plan, drive, bob_user
+):
+    """A member of a drive is followed by their instance, then by their e-mail,
+    which never joins two instances (cozy-stack #5754): Bob's e-mail now names a
+    member of another instance, where no account is."""
+    WorkplaceUser.objects.create(user=bob_user, workplace_fqdn=BOB["workplace_fqdn"])
+    put_source(admin_client, T0, [BOB])
+    assert role_of(bob_user, plan) == "editor"
+    moved = {**BOB, "workplace_fqdn": "bob2.example.net"}
+
+    # The list, then the same one again, as after a batch that failed
+    for response in [put_source(admin_client, T1, [moved]) for _ in range(2)]:
+        document = response.json()["documents"][0]
+        assert document["changed"] == []
+        assert [p["sub"] for p in document["removed"]] == ["bob"]
+    assert role_of(bob_user, plan) is None
+    assert not models.Invitation.objects.filter(document=plan).exists()
 
 
 def test_a_member_removed_then_listed_again_is_written(admin_client, drive, bob_user):
@@ -1097,3 +1135,182 @@ def test_an_owner_named_with_a_group_is_ignored(admin_client, group, bob_user):
     end_drive(admin_client, T1, source_kind="group")
 
     assert role_of(bob_user, group.document) is None
+
+
+# A member of a drive invited by their Twake address alone, or whose e-mail changed
+# (a member is recognised by their instance, then by their e-mail).
+AT_BOB = {"workplace_fqdn": "bob.example.net"}
+AT_ERIN = {"workplace_fqdn": "erin.example.net"}
+
+
+def settle(user, fqdn):
+    WorkplaceUser.objects.create(user=user, workplace_fqdn=fqdn)
+
+
+def test_a_member_named_by_their_instance_gets_the_access_then_loses_it(
+    admin_client, drive, bob_user
+):
+    settle(bob_user, "bob.example.net")
+
+    added = post_drive(admin_client, T1, add=[AT_BOB])
+    assert added.status_code == 200
+    assert role_of(bob_user, drive.document) == "editor"
+
+    post_drive(admin_client, T2, remove=[AT_BOB])
+    assert role_of(bob_user, drive.document) is None
+
+
+def test_the_instance_of_a_member_of_a_drive_wins_over_their_email(
+    admin_client, drive, bob_user, erin_user
+):
+    """The drive holds for bob an e-mail that is now that of another account."""
+    settle(bob_user, "bob.example.net")
+
+    post_drive(admin_client, T1, add=[{"email": ERIN["email"], **AT_BOB}])
+
+    assert role_of(bob_user, drive.document) == "editor"
+    assert role_of(erin_user, drive.document) is None
+
+
+def test_a_member_removed_under_another_email_loses_the_access(
+    admin_client, drive, bob_user
+):
+    settle(bob_user, "bob.example.net")
+    post_drive(admin_client, T1, add=[{**BOB, **AT_BOB}])
+
+    post_drive(admin_client, T2, remove=[{"email": "robert@example.com", **AT_BOB}])
+
+    assert role_of(bob_user, drive.document) is None
+
+
+def test_two_members_named_by_their_instances_stay_apart(
+    admin_client, drive, bob_user, erin_user
+):
+    settle(bob_user, "bob.example.net")
+    settle(erin_user, "erin.example.net")
+    put_source(admin_client, T1, [AT_BOB, AT_ERIN])
+
+    post_drive(admin_client, T2, remove=[AT_BOB])
+
+    assert role_of(bob_user, drive.document) is None
+    assert role_of(erin_user, drive.document) == "editor"
+
+
+def test_a_full_list_without_a_member_named_by_their_instance_takes_the_access(
+    admin_client, drive, bob_user, erin_user
+):
+    settle(bob_user, "bob.example.net")
+    settle(erin_user, "erin.example.net")
+    put_source(admin_client, T1, [AT_BOB, AT_ERIN])
+
+    put_source(admin_client, T2, [AT_ERIN])
+
+    assert role_of(bob_user, drive.document) is None
+    assert role_of(erin_user, drive.document) == "editor"
+
+
+def test_an_old_row_without_instance_is_still_found_by_email(
+    admin_client, drive, bob_user
+):
+    post_drive(admin_client, T1, add=[{"email": BOB["email"]}])
+
+    post_drive(admin_client, T2, remove=[{**BOB, **AT_BOB}])
+
+    assert role_of(bob_user, drive.document) is None
+
+
+def test_a_member_who_signs_up_after_the_grant_of_their_instance_gets_the_access(
+    admin_client, drive
+):
+    post_drive(admin_client, T1, add=[AT_BOB])
+
+    created = admin_client.post(
+        "/twake/users/",
+        {"sub": "bob", "email": BOB["email"], **AT_BOB},
+        format="json",
+    )
+
+    assert created.status_code == 201
+    user = models.User.objects.get(sub="bob")
+    assert role_of(user, drive.document) == "editor"
+
+
+def test_a_member_with_neither_email_nor_instance_is_refused(admin_client, drive):
+    assert post_drive(admin_client, T1, add=[{}]).status_code == 400
+
+
+def test_a_removal_takes_the_row_of_its_email_alone(admin_client, drive, bob_user):
+    """Stack tells the removal of each revoked e-mail at once: the row left
+    under another e-mail of the instance keeps the person in the drive
+    (cozy-stack #5768)."""
+    settle(bob_user, "bob.example.net")
+    robert = {"email": "robert@example.com", **AT_BOB}
+    bob = {**AT_BOB, "email": BOB["email"]}
+    put_source(admin_client, T0, [bob, robert])
+
+    post_drive(admin_client, T1, remove=[robert])
+    assert role_of(bob_user, drive.document) == "editor"
+
+    post_drive(admin_client, T2, remove=[bob])
+    assert role_of(bob_user, drive.document) is None
+
+
+def test_a_list_read_before_the_removal_of_one_email_keeps_the_other(
+    admin_client, drive, bob_user
+):
+    settle(bob_user, "bob.example.net")
+    robert = {"email": "robert@example.com", **AT_BOB}
+    both = [{**AT_BOB, "email": BOB["email"]}, robert]
+    put_source(admin_client, T0, both)
+    post_drive(admin_client, T2, remove=[robert])
+
+    put_source(admin_client, T1, both)
+
+    assert role_of(bob_user, drive.document) == "editor"
+
+
+def test_an_email_told_on_another_instance_leaves_the_former_one(
+    admin_client, drive, bob_user
+):
+    """Stack keeps one row per e-mail: when the entry left is on another
+    instance, it tells an update of the row and no removal (cozy-stack #5768)."""
+    settle(bob_user, "bob.example.net")
+    post_drive(admin_client, T1, add=[BOB])
+    assert role_of(bob_user, drive.document) == "editor"
+
+    post_drive(admin_client, T2, add=[{**BOB, "workplace_fqdn": "bob2.example.net"}])
+
+    assert role_of(bob_user, drive.document) is None
+
+
+def test_a_removal_leaves_the_instance_the_email_was_given_to_before(
+    admin_client, drive, bob_user
+):
+    """A removal told late for an instance whose e-mail is now that of bob."""
+    settle(bob_user, "bob.example.net")
+    post_drive(admin_client, T0, add=[BOB])
+
+    post_drive(
+        admin_client,
+        T1,
+        remove=[{"email": BOB["email"], "workplace_fqdn": "former.example.net"}],
+    )
+
+    assert role_of(bob_user, drive.document) == "editor"
+
+
+def test_a_list_read_before_a_removal_does_not_give_the_instance_back(
+    admin_client, drive, bob_user
+):
+    """The removal is told under one e-mail; a list read before it, with both
+    e-mails of the instance, arrives after."""
+    settle(bob_user, "bob.example.net")
+    robert = {"email": "robert@example.com", **AT_BOB}
+    both = [{**AT_BOB, "email": BOB["email"]}, robert]
+    post_drive(admin_client, T2, remove=[robert])
+
+    put_source(admin_client, T1, both)
+    assert role_of(bob_user, drive.document) is None
+
+    put_source(admin_client, T3, both)
+    assert role_of(bob_user, drive.document) == "editor"

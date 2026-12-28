@@ -9,7 +9,7 @@ from rest_framework import serializers
 
 from core.choices import RoleChoices
 
-from .models import Grant, SourceKind
+from .models import Grant, SourceKind, normalize_instance
 
 LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 HOST = re.compile(rf"{LABEL}(?:\.{LABEL})*(?::\d{{1,5}})?", re.IGNORECASE | re.ASCII)
@@ -199,14 +199,19 @@ class EntryPointsSerializer(serializers.Serializer):
 
 
 class MemberSerializer(serializers.Serializer):
-    """A person of a group or a drive, named by email."""
+    """A person of a group or a drive, named by their instance, their email, or both."""
 
-    email = serializers.EmailField()
+    email = serializers.EmailField(required=False, allow_blank=True)
     sub = serializers.CharField(max_length=255, required=False, allow_blank=True)
     workplace_fqdn = serializers.CharField(
         max_length=255, required=False, allow_blank=True
     )
     read_only = serializers.BooleanField(required=False, default=False)
+
+    def validate(self, attrs):
+        if not attrs.get("email") and not normalize_instance(attrs.get("workplace_fqdn")):
+            raise serializers.ValidationError("An email or an instance is required.")
+        return attrs
 
 
 class GrantMembersSerializer(serializers.Serializer):

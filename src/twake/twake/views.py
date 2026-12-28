@@ -329,7 +329,7 @@ def stays_under_grant(user, page, target_id, position):
         for member in members:
             member.grant = grant
         accounts = account_emails(members)
-        if any(accounts.get(m.email, m.email) == email for m in members) and (
+        if email and any(accounts.get(m.pk, m.email) == email for m in members) and (
             parent.path.startswith(grant.document.path)
         ):
             return True
@@ -1263,8 +1263,9 @@ def wanted_accesses(document):
     accounts = account_emails(members)
     wanted = {}
     for member in members:
-        email = accounts.get(member.email, member.email)
-        if email in owners:
+        email = accounts.get(member.pk, member.email)
+        # No account to give it to and no e-mail that may be invited
+        if not email or email in owners:
             continue
         role = RoleChoices.READER if member.read_only else member.grant.role
         wanted[email] = RoleChoices.max(wanted.get(email), role)
@@ -1293,20 +1294,27 @@ def named_otherwise(user):
 
 
 def account_emails(members):
-    """The e-mail of the Docs account of the members no account has the e-mail
-    of: the account of their sub, else the one account of their instance. The
-    e-mail of an instance may differ from the one of the account (astra B1).
-    The sub of a group member is her LDAP uid, unique within her organisation
-    only: a group names an account of its organisation, by sub or instance. An
-    instance names one person wherever her drive is. Several active accounts
-    name nobody: the member is invited."""
-    emails = {member.email for member in members}
+    """The e-mail of the Docs account each member stands for, by member id, when
+    it may not be their own. A member of a drive is recognised by their instance
+    first: the one account on it, whatever e-mail the drive holds for them. Else,
+    and for a member of a group no account has the e-mail of: the account of
+    their sub, else the one account of their instance (astra B1). The sub of a
+    group member is their LDAP uid, unique within their organisation only: a
+    group names an account of its organisation, by sub or instance. Several
+    active accounts name nobody: the member is invited. An empty e-mail names
+    nobody to invite: the e-mail of the member of a drive is that of an account
+    on another instance, and an e-mail never joins two instances."""
+    emails = {member.email for member in members if member.email}
     known = set(
         models.User.objects.annotate(lowered=Lower("email"))
         .filter(lowered__in=emails)
         .values_list("lowered", flat=True)
     )
-    others = [member for member in members if member.email not in known]
+    others = [
+        member
+        for member in members
+        if member.grant.source_kind == SourceKind.SHARED_DRIVE or member.email not in known
+    ]
     if not others:
         return {}
     by_sub = defaultdict(list)
@@ -1321,6 +1329,14 @@ def account_emails(members):
         workplace_fqdn__in={m.workplace_fqdn for m in others if m.workplace_fqdn},
     ).values_list("workplace_fqdn", "user__email", "organization_id"):
         by_instance[fqdn].append((email, org))
+    instances_of = defaultdict(set)
+    for email, fqdn in (
+        WorkplaceUser.objects.annotate(lowered=Lower("user__email"))
+        .filter(lowered__in=emails)
+        .exclude(workplace_fqdn="")
+        .values_list("lowered", "workplace_fqdn")
+    ):
+        instances_of[email].add(fqdn)
 
     def one(candidates, org):
         found = [email for email, its_org in candidates if org is None or its_org == org]
@@ -1339,7 +1355,13 @@ def account_emails(members):
         if not email and member.workplace_fqdn:
             email = one(by_instance.get(member.workplace_fqdn, []), org)
         if email:
-            accounts[member.email] = email.lower()
+            accounts[member.pk] = email.lower()
+        elif (
+            grant.source_kind == SourceKind.SHARED_DRIVE
+            and member.workplace_fqdn
+            and instances_of.get(member.email, set()) - {member.workplace_fqdn}
+        ):
+            accounts[member.pk] = ""
     return accounts
 
 
@@ -1401,32 +1423,100 @@ def describe_changes(document, report, grant):
     }
 
 
+def member_rows(grant, rows, item):
+    """The rows of a grant that stand for the member an item names. A member of a
+    drive is recognised by their instance first, then by their e-mail: the drive
+    holds the e-mail of the invitation, which may change. An e-mail never
+    joins two instances: it may have been given to another person since. A
+    group names its members by e-mail."""
+    email = (item.get("email") or "").lower()
+    by_email = [row for row in rows if email and row.email == email]
+    if grant.source_kind != SourceKind.SHARED_DRIVE:
+        return by_email
+    fqdn = normalize_instance(item.get("workplace_fqdn"))
+    on_instance = [row for row in rows if fqdn and row.workplace_fqdn == fqdn]
+    exact = [row for row in on_instance if row.email == email]
+    if exact:
+        return exact
+    if on_instance:
+        return [row for row in on_instance if not row.removed] or on_instance
+    without = [row for row in by_email if not row.workplace_fqdn]
+    return without if fqdn else without or by_email
+
+
+def exact_first(grant, rows, items):
+    """The items of a full list, once each, those a row names exactly first: a
+    member named otherwise must not take the row of another listed as before."""
+    unique = {
+        (
+            (item.get("email") or "").lower(),
+            normalize_instance(item.get("workplace_fqdn")),
+        ): item
+        for item in items
+    }
+    known = {(row.email, row.workplace_fqdn) for row in rows}
+    return [item for key, item in sorted(unique.items(), key=lambda e: e[0] not in known)]
+
+
 def write_member(grant, rows, item, at, removed):
     """Write one member of a grant, unless a later change or a later full list
-    already decided about them."""
-    email = item["email"].lower()
-    row = rows.get(email)
-    # The full list the grant last had knows every person: a change older than
-    # it is stale, whether the person has a row or not; a row newer than the
-    # list (a change made while the list was read) wins
-    newest = max(
-        (d for d in (row.at if row else None, grant.members_as_of) if d),
-        default=None,
-    )
-    if newest and newest > at:
-        return
+    already decided about them. Returns the rows that stand for them."""
+    email = (item.get("email") or "").lower()
+    found = member_rows(grant, rows, item)
+    if removed and grant.source_kind == SourceKind.SHARED_DRIVE:
+        # Stack tells the removal of each revoked e-mail: the row left under
+        # another e-mail of the instance stays. An old row of that e-mail
+        # without an instance goes too
+        found += [
+            row
+            for row in rows
+            if email and row.email == email and not row.workplace_fqdn and row not in found
+        ]
+    elif len(found) > 1:
+        found = [max(found, key=lambda row: row.at)]
     values = {"at": at, "removed": removed}
     for field in ("sub", "workplace_fqdn"):
-        if item.get(field):
+        # Given to several rows, an instance could make two of them the same
+        if item.get(field) and (field == "sub" or len(found) < 2):
             values[field] = item[field]
     if not removed:
         values["read_only"] = item["read_only"]
-    if row is None:
-        rows[email] = GrantMember.objects.create(grant=grant, email=email, **values)
+    if email and len(found) == 1:
+        values["email"] = email
+    # The full list the grant last had knows every person: a change older than
+    # it is stale, whether the person has a row or not; a row newer than the
+    # list (a change made while the list was read) wins
+    if not found:
+        if grant.members_as_of and grant.members_as_of > at:
+            return []
+        values["email"] = email
+        rows.append(GrantMember.objects.create(grant=grant, **values))
+        return rows[-1:]
+    for row in found:
+        if max(row.at, grant.members_as_of or row.at) > at:
+            continue
+        for field, value in values.items():
+            setattr(row, field, value)
+        row.save(update_fields=list(values))
+    return found
+
+
+def leave_former_instances(grant, rows, written, at):
+    """Stack keeps one row per e-mail of a drive: when it tells an e-mail on
+    another instance, it tells no removal for the former one."""
+    if grant.source_kind != SourceKind.SHARED_DRIVE:
         return
-    for field, value in values.items():
-        setattr(row, field, value)
-    row.save(update_fields=list(values))
+    for new in written:
+        for row in rows:
+            if (
+                row.email == new.email != ""
+                and row.pk != new.pk
+                and not row.removed
+                and max(row.at, grant.members_as_of or row.at) < at
+            ):
+                row.removed = True
+                row.at = at
+                row.save(update_fields=["removed", "at"])
 
 
 @admin_route(["PUT"])
@@ -1464,13 +1554,26 @@ def write_members(grant, members, as_of):
     grant = Grant.objects.select_for_update().get(pk=grant.pk)
     if grant.members_as_of and as_of < grant.members_as_of:
         return
-    rows = {row.email: row for row in grant.members.all()}
+    rows = list(grant.members.all())
     listed = set()
-    for item in members:
-        listed.add(item["email"].lower())
-        write_member(grant, rows, item, as_of, removed=False)
-    for email, row in rows.items():
-        if email not in listed and not row.removed and row.at < as_of:
+    if grant.source_kind == SourceKind.SHARED_DRIVE:
+        # A list read before the removal of an instance must not give it back
+        # under an e-mail that removal left without a row of its own. A row left
+        # under another e-mail keeps the instance
+        gone = {row.workplace_fqdn for row in rows if row.removed and row.at > as_of}
+        gone -= {row.workplace_fqdn for row in rows if not row.removed}
+        members = [
+            item
+            for item in members
+            if normalize_instance(item.get("workplace_fqdn")) not in gone - {""}
+        ]
+    for item in exact_first(grant, rows, members):
+        others = [row for row in rows if row.pk not in listed]
+        listed.update(
+            row.pk for row in write_member(grant, others, item, as_of, removed=False)
+        )
+    for row in rows:
+        if row.pk not in listed and not row.removed and row.at < as_of:
             row.removed = True
             row.at = as_of
             row.save(update_fields=["removed", "at"])
@@ -1480,16 +1583,26 @@ def write_members(grant, members, as_of):
 
 def lists_the_same(grant, members):
     """Whether writing this list would leave the members of the grant as they
-    are: the same people, with the same read-only flag, sub and instance."""
-    rows = {row.email: row for row in grant.members.all() if not row.removed}
-    if set(rows) != {item["email"].lower() for item in members}:
+    are: the same people, with the same read-only flag, e-mail, sub and instance."""
+    rows = [row for row in grant.members.all() if not row.removed]
+    items = exact_first(grant, rows, members)
+    if len(rows) != len(items):
         return False
-    for item in members:
-        row = rows[item["email"].lower()]
+    for item in items:
+        found = member_rows(grant, rows, item)
+        if len(found) != 1:
+            return False
+        row = found[0]
+        rows.remove(row)
+        email = (item.get("email") or "").lower()
         fqdn = normalize_instance(item.get("workplace_fqdn"))
         if row.read_only != item["read_only"]:
             return False
-        if (item.get("sub") and row.sub != item["sub"]) or (fqdn and row.workplace_fqdn != fqdn):
+        if (
+            (email and row.email != email)
+            or (item.get("sub") and row.sub != item["sub"])
+            or (fqdn and row.workplace_fqdn != fqdn)
+        ):
             return False
     return True
 
@@ -1540,7 +1653,7 @@ SOURCE_BATCH = 50
 def keep_as_her_own(member):
     """Make the access a drive gives its owner a direct one, before the list
     that took her off is applied to the accesses."""
-    email = account_emails([member]).get(member.email, member.email)
+    email = account_emails([member]).get(member.pk, member.email)
     role = RoleChoices.READER if member.read_only else member.grant.role
     document_id = member.grant.document_id
     for entry in [
@@ -1591,16 +1704,25 @@ def write_source_batch(grant_ids, members, as_of, owner=None):
 def report_again(grant, members, as_of):
     """The report of a list already written at `as_of`: its members, and the
     rows it marked removed."""
-    listed = {item["email"].lower() for item in members}
+    listed = {(item.get("email") or "").lower() for item in members} - {""}
+    instances = {normalize_instance(item.get("workplace_fqdn")) for item in members} - {""}
     rows = list(
-        grant.members.filter(Q(email__in=listed) | Q(removed=True, at=as_of)).select_related("grant")
+        grant.members.filter(
+            Q(email__in=listed)
+            | Q(workplace_fqdn__in=instances, removed=False)
+            | Q(removed=True, at=as_of)
+        ).select_related("grant")
     )
-    # A member named by her instance or her sub has an account of another e-mail
+    # A member named by their instance or their sub has an account of another e-mail
     accounts = account_emails(rows)
+    named = {row.pk: accounts.get(row.pk, row.email) for row in rows}
+    created = [named[row.pk] for row in rows if not row.removed and named[row.pk]]
+    gone = [named[row.pk] for row in rows if row.removed and named[row.pk]]
     report = {
-        "created": [accounts.get(row.email, row.email) for row in rows if not row.removed],
+        "created": created,
         "updated": [],
-        "removed": [accounts.get(row.email, row.email) for row in rows if row.removed],
+        # A row of a person the list still names may have gone, their instance changed
+        "removed": [email for email in gone if email not in created],
     }
     return {**describe_changes(grant.document, report, grant), "unknown": []}
 
@@ -1656,9 +1778,10 @@ def source_members(request):
             # every call, so two sources changed at once do not deadlock
             .order_by("document_id", "pk")
         ):
-            rows = {row.email: row for row in grant.members.all()}
+            rows = list(grant.members.all())
             for item in data.get("add", []):
-                write_member(grant, rows, item, data["at"], removed=False)
+                written = write_member(grant, rows, item, data["at"], removed=False)
+                leave_former_instances(grant, rows, written, data["at"])
             for item in data.get("remove", []):
                 write_member(grant, rows, item, data["at"], removed=True)
             report = recompute_accesses(grant.document)
