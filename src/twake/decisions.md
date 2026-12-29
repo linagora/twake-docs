@@ -87,3 +87,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent, to be confirmed by Crash-- (CTO).
 - Why: cozy-stack takes this folder from the manifest of the app that declares the pointer type, without a fallback, so without it no personal pointer is created. "Docs" is the folder the side service already names by default (`POINTER_FOLDER`) and the one the test stacks use.
 - Scope: `manifest/manifest.webapp`. cozy-stack creates the folder at the first pointer, keeps its id and never renames it; a folder of the same name already there is left alone and the new one is named "Docs (1)".
+
+## 2026-12-29, [Architecture] The double message of a creation from Drive is fixed at its source
+
+- Decision: the double message of a creation from Drive is fixed at its source. The repair in the stack stays, as a safety net.
+- Decided by: Crash-- (CTO), 2026-12-29
+- Why: the access of the creator could reach the stack first, and the stack then drops the folder and the proof of the creation.
+- Scope: creations from Drive ([linagora/cozy-stack#5752](https://github.com/linagora/cozy-stack/pull/5752#issuecomment-8163568891)).
+
+## 2026-12-29, [Architecture] The access of the creator says the document was placed
+
+- Decision: the `access.created` of a document created with a placement carries `placed: true`. It carries neither the folder nor the proof.
+- Decided by: an agent session (Claude Code), 2026-12-29, to be confirmed by Crash-- (CTO)
+- Why: the proof is used once, and only the side service needs to know that a creation follows.
+- Scope: `POST /twake/documents/` with a placement. A side service that does not know the field drops it. Docs and the side service deploy in any order, after linagora/cozy-stack#5752: once both have the mark, a stack without it refuses the only command of the creation.

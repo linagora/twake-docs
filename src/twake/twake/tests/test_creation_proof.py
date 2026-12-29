@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from core import factories, models
 
 from twake import events
-from twake.models import DocumentGestures, Grant
+from twake.models import DocumentGestures, Grant, Outbox
 
 from .conftest import S2S_TOKEN, outbox
 
@@ -58,6 +58,20 @@ def test_the_proof_goes_with_the_event_of_the_creation(session_client):
     placement = outbox(events.DOCUMENT_CREATED)[-1].data["placement"]
     assert placement["proof"] == proof_of(document)
     assert len(placement["proof"]) >= 32
+
+
+@pytest.mark.parametrize("placement", [True, False])
+def test_the_access_of_the_creator_says_the_document_was_placed(
+    session_client, placement
+):
+    created(session_client, placement=placement)
+    assert list(Outbox.objects.order_by("time", "id").values_list("type", flat=True)) == [
+        events.DOCUMENT_CREATED,
+        events.ACCESS_CREATED,
+    ]
+    access = outbox(events.ACCESS_CREATED)[0].data
+    assert access.get("placed") is (True if placement else None)
+    assert ("placed" in access) is placement
 
 
 def test_a_document_created_without_a_placement_has_none(session_client, admin_client):
