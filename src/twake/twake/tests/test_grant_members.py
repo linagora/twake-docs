@@ -25,6 +25,7 @@ T0 = "2026-11-27T10:00:00.000Z"
 T1 = "2026-11-27T10:00:01.000Z"
 T2 = "2026-11-27T10:00:02.000Z"
 T3 = "2026-11-27T10:00:03.000Z"
+T4 = "2026-11-27T10:00:04.000Z"
 PLAN = "0b85f827-af0f-4696-991d-45566e4cedba"
 GROUP = "b2b-group-7fa0a3f55d63964b97c1d79556dcfcb9"
 DRIVE = "b6108553462e0839383f0ee5400371e0"
@@ -1329,4 +1330,22 @@ def test_two_entries_of_an_instance_told_one_by_one_stay_apart(
 
     post_drive(admin_client, T3, remove=[entries[revoked]])
 
+    assert role_of(bob_user, drive.document) == "editor"
+
+
+def test_a_removal_told_before_its_addition_takes_the_row_of_the_instance(
+    admin_client, drive, bob_user
+):
+    """Known limit: the addition of the second e-mail is received after its
+    removal. The access comes back with the next full list."""
+    settle(bob_user, "bob.example.net")
+    bob = {**AT_BOB, "email": BOB["email"]}
+    robert = {"email": "robert@example.com", **AT_BOB}
+    post_drive(admin_client, T1, add=[bob])
+
+    post_drive(admin_client, T3, remove=[robert])
+    post_drive(admin_client, T2, add=[robert])
+    assert role_of(bob_user, drive.document) is None
+
+    put_source(admin_client, T4, [bob])
     assert role_of(bob_user, drive.document) == "editor"
