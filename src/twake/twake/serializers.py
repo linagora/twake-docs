@@ -1,6 +1,7 @@
 """Serializers of the twake routes."""
 
 import datetime
+import re
 
 from django.conf import settings
 
@@ -9,6 +10,9 @@ from rest_framework import serializers
 from core.choices import RoleChoices
 
 from .models import Grant, SourceKind
+
+LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+HOST = re.compile(rf"{LABEL}(?:\.{LABEL})*(?::\d{{1,5}})?", re.IGNORECASE | re.ASCII)
 
 
 class MillisecondDateTimeField(serializers.DateTimeField):
@@ -29,6 +33,19 @@ class PlacementSerializer(serializers.Serializer):
 
     instance = serializers.CharField(max_length=255)
     dir_id = serializers.CharField(max_length=255)
+
+    def validate_instance(self, value):
+        # The rule of asHost in the side service, which drops the command of any
+        # other instance: the document would have no pointer
+        host, colon, port = value.partition(":")
+        try:
+            ascii_host = host.encode("idna").decode()
+        except UnicodeError:
+            ascii_host = ""
+        if not HOST.fullmatch(ascii_host + colon + port):
+            raise serializers.ValidationError("Not a host, with an optional port.")
+        # Docs keeps instances in lowercase, and the side service compares them
+        return value.lower()
 
 
 class CreateDocumentSerializer(serializers.Serializer):
