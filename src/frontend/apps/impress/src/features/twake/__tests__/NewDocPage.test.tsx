@@ -8,13 +8,14 @@ import Page from '../../../pages/docs/new';
 
 const search = vi.hoisted(() => ({ current: '' }));
 const replace = vi.hoisted(() => vi.fn());
+const ready = vi.hoisted(() => ({ current: true }));
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search.current),
 }));
 
 vi.mock('next/router', () => ({
-  useRouter: () => ({ replace }),
+  useRouter: () => ({ replace, isReady: ready.current }),
 }));
 
 vi.mock('@/features/auth', async () => ({
@@ -37,7 +38,46 @@ describe('/docs/new', () => {
     vi.unstubAllEnvs();
     fetchMock.hardReset();
     replace.mockClear();
+    ready.current = true;
   });
+
+  it.each([
+    [
+      'in the folder chosen in Drive',
+      'instance=a.example&dir_id=d',
+      'twake/documents/',
+      '/docs/placed',
+    ],
+    ['without any parameter', '', 'documents/', '/docs/plain'],
+  ])(
+    'creates %s only once the router has read the address',
+    async (_name, params, path, doc) => {
+      fetchMock.get(SESSION, {
+        sub: 'alice',
+        id_token: 'jwt',
+        workplace_fqdn: 'alice.example',
+      });
+      // Before the router is ready, the query is empty
+      ready.current = false;
+      search.current = '';
+      const { rerender } = render(<Page />, { wrapper: AppWrapper });
+      await waitFor(() =>
+        expect(fetchMock.callHistory.called(SESSION)).toBe(true),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(
+        fetchMock.callHistory.calls(`begin:${API}`).map((c) => c.url),
+      ).toEqual([expect.stringContaining('twake/session/')]);
+
+      ready.current = true;
+      search.current = params;
+      rerender(<Page />);
+
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(doc));
+      expect(fetchMock.callHistory.calls(`${API}${path}`)).toHaveLength(1);
+      expect(fetchMock.callHistory.calls(`begin:${API}`)).toHaveLength(2);
+    },
+  );
 
   it.each([
     ['a placed document', 'instance=a.example&dir_id=d', 'twake/documents/'],
