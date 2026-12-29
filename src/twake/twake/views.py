@@ -1475,6 +1475,11 @@ def write_member(grant, rows, item, at, removed):
             for row in rows
             if email and row.email == email and not row.workplace_fqdn and row not in found
         ]
+    elif grant.source_kind == SourceKind.SHARED_DRIVE and all(
+        row.removed and row.email != email and row.at <= at for row in found
+    ):
+        # Invited back under another name: a row of its own, that its removal finds
+        found = []
     elif len(found) > 1:
         found = [max(found, key=lambda row: row.at)]
     values = {"at": at, "removed": removed}

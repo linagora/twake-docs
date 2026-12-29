@@ -1349,3 +1349,31 @@ def test_a_removal_told_before_its_addition_takes_the_row_of_the_instance(
 
     put_source(admin_client, T4, [bob])
     assert role_of(bob_user, drive.document) == "editor"
+
+
+@pytest.mark.parametrize(
+    "rights_before,address",
+    [
+        ([], "bob.example.net"),
+        ([True], "bob.example.net"),
+        ([True], "https://bob.example.net/"),
+    ],
+    ids=["by_address", "right_changed_before", "address_with_a_slash"],
+)
+def test_a_member_invited_back_under_another_name_is_removed(
+    admin_client, drive, bob_user, rights_before, address
+):
+    settle(bob_user, "bob.example.net")
+    again = {"workplace_fqdn": address}
+    post_drive(admin_client, T0, add=[BOB])
+    for read_only in rights_before:
+        post_drive(admin_client, T0, add=[{**BOB, "read_only": read_only}])
+    post_drive(admin_client, T1, remove=[BOB])
+
+    post_drive(admin_client, T2, add=[again])
+    assert role_of(bob_user, drive.document) == "editor"
+    post_drive(admin_client, T3, add=[{**again, "read_only": True}])
+    assert role_of(bob_user, drive.document) == "reader"
+
+    post_drive(admin_client, T4, remove=[again])
+    assert role_of(bob_user, drive.document) is None
