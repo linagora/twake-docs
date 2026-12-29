@@ -74,6 +74,51 @@ def test_the_access_of_the_creator_says_the_document_was_placed(
     assert ("placed" in access) is placement
 
 
+@pytest.mark.parametrize(
+    "instance",
+    [
+        "acme.example.net",
+        "Acme.Example.NET",
+        "alice",
+        "alice.localhost:8080",
+        "alice.127.0.0.1.nip.io:4810",
+        "xn--quipe-9ua.example.net",
+        "équipe.example.net",
+    ],
+)
+def test_a_placement_takes_an_instance_that_is_a_host(session_client, instance):
+    body = {"placement": {"instance": instance, "dir_id": "d1"}}
+    response = session_client.post(f"{API}twake/documents/", body, format="json")
+    assert response.status_code == 201, response.content
+    published = outbox(events.DOCUMENT_CREATED)[-1].data["placement"]["instance"]
+    assert published == instance.lower()
+
+
+@pytest.mark.parametrize(
+    "instance",
+    [
+        "https://acme.example.net",
+        "acme.example.net/",
+        "acme example.net",
+        "alice@acme.example.net",
+        "acme.example.net?a=1",
+        "acme_1.example.net",
+        "-acme.example.net",
+        "acme..example.net",
+        "acme.example.net.",
+        "acme.example.net:",
+        "acme.example.net:123456",
+        ":8080",
+    ],
+)
+def test_a_placement_refuses_an_instance_that_is_no_host(session_client, instance):
+    body = {"placement": {"instance": instance, "dir_id": "d1"}}
+    response = session_client.post(f"{API}twake/documents/", body, format="json")
+    assert response.status_code == 400, response.content
+    assert "instance" in response.json()["placement"]
+    assert not models.Document.objects.exists()
+
+
 def test_a_document_created_without_a_placement_has_none(session_client, admin_client):
     document = created(session_client, placement=False)
     assert not DocumentGestures.objects.filter(document=document).exists()
