@@ -1423,7 +1423,7 @@ def describe_changes(document, report, grant):
     }
 
 
-def member_rows(grant, rows, item):
+def member_rows(grant, rows, item, adding=False):
     """The rows of a grant that stand for the member an item names. A member of a
     drive is recognised by their instance first, then by their e-mail: the drive
     holds the e-mail of the invitation, which may change. An e-mail never
@@ -1438,8 +1438,11 @@ def member_rows(grant, rows, item):
     exact = [row for row in on_instance if row.email == email]
     if exact:
         return exact
-    if on_instance:
-        return [row for row in on_instance if not row.removed] or on_instance
+    live = [row for row in on_instance if not row.removed]
+    # Stack keeps one row per e-mail: an addition under another one is a second
+    # row, so that the removal of either leaves the other
+    if on_instance and not (adding and live):
+        return live or on_instance
     without = [row for row in by_email if not row.workplace_fqdn]
     return without if fqdn else without or by_email
 
@@ -1462,7 +1465,7 @@ def write_member(grant, rows, item, at, removed):
     """Write one member of a grant, unless a later change or a later full list
     already decided about them. Returns the rows that stand for them."""
     email = (item.get("email") or "").lower()
-    found = member_rows(grant, rows, item)
+    found = member_rows(grant, rows, item, adding=not removed)
     if removed and grant.source_kind == SourceKind.SHARED_DRIVE:
         # Stack tells the removal of each revoked e-mail: the row left under
         # another e-mail of the instance stays. An old row of that e-mail

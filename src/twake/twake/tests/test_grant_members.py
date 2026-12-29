@@ -1314,3 +1314,19 @@ def test_a_list_read_before_a_removal_does_not_give_the_instance_back(
 
     put_source(admin_client, T3, both)
     assert role_of(bob_user, drive.document) == "editor"
+
+
+@pytest.mark.parametrize("revoked", [0, 1])
+def test_two_entries_of_an_instance_told_one_by_one_stay_apart(
+    admin_client, drive, bob_user, revoked
+):
+    """Stack tells `member.added` for each e-mail, then the removal of the
+    revoked one alone: the entry left keeps the person in the drive."""
+    settle(bob_user, "bob.example.net")
+    entries = [AT_BOB, {"email": "robert@example.com", **AT_BOB}]
+    post_drive(admin_client, T1, add=entries[:1])
+    post_drive(admin_client, T2, add=entries[1:])
+
+    post_drive(admin_client, T3, remove=[entries[revoked]])
+
+    assert role_of(bob_user, drive.document) == "editor"
