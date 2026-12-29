@@ -172,10 +172,11 @@ def create_document(request):
                 )
             finally:
                 events.set_next_placement(None)
-            models.DocumentAccess.objects.create(
+            access = models.DocumentAccess.objects.create(
                 document=document, user=request.user, role=RoleChoices.OWNER
             )
             if placement:
+                events.mark_access_placed(access)
                 DocumentGestures.objects.update_or_create(
                     document=document, defaults={"creation_proof": placement["proof"]}
                 )

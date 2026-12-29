@@ -200,10 +200,20 @@ def access_deleted(sender, instance, **kwargs):
 def mark_access_managed(access):
     """The creation event of an access the side service just posed: the
     receiver wrote it before the ManagedAccess row existed."""
+    _mark_access_created(access, "managed")
+
+
+def mark_access_placed(access):
+    """The creator's access of a document placed from Drive: its pointer is
+    written by the document.created event alone, which has the folder."""
+    _mark_access_created(access, "placed")
+
+
+def _mark_access_created(access, mark):
     for row in Outbox.objects.filter(
         type=ACCESS_CREATED, sent_at__isnull=True, data__access_id=str(access.pk)
     ):
-        row.data = {**row.data, "managed": True}
+        row.data = {**row.data, mark: True}
         row.save(update_fields=["data"])
 
 
