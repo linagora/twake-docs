@@ -127,3 +127,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Limit: an account creation at a former e-mail whose sub is not the one of the account it leads to is refused (409) and writes nothing. What to do then is not decided yet.
 - Limit: once a change is known, the removal of the former e-mail of a drive member, told alone, is read at the new one and removes the member, also when the drive still holds them under the new e-mail. The next full list gives the access back. The reason: the owner of a drive on another stack may only know the former e-mail, and that removal must take the member out.
 - Scope: `POST /twake/users/email/`, and every service route of the app that names a person by e-mail reads it at the current one: the account creation, the member routes of the grants, the members a move into a drive brings, the managed accesses, the user settings and the author of a gesture or a copy. The entry points only read and are left as they are. A route a person calls in their session never reads the changes: the share by e-mail stays an invitation to the e-mail typed, so that whoever types a former e-mail neither learns the new one nor gives an access to someone they did not name (an agent session (Claude Code), 2026-12-30, to be confirmed by Crash-- (CTO)). An invitation a person makes in Docs to the former e-mail after the change is not read at the new one (core route).
+
+## 2026-12-31, [Architecture] The direct role an invitation of a grant holds follows the new e-mail
+
+- Decision: at a change of e-mail, an invitation of a grant that holds a direct role becomes a direct invitation at that role, then moves with the other direct invitations.
+- Decided by: an agent session (Claude Code), 2026-12-31, to be confirmed by Crash-- (CTO), after the review of linagora/twake-docs#20 by doubleface.
+- Why: the owner of an ended drive without a Docs account keeps her role of the drive on the invitation of another grant, and it is hers at her new e-mail too.
+- Scope: `POST /twake/users/email/`. The invitations of a grant without a direct role still follow their rows.
+- Limit: until her account is created, the invitation shows the direct role, also when the grant gives a stronger one. The grant takes its role back at the account creation.
