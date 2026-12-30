@@ -105,8 +105,8 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 ## 2026-12-28, [Architecture] A member of a drive is recognised by their instance, then by their e-mail
 
 - Decision: a member of a shared drive is matched by the host of their instance, then by their e-mail when one of the two has no instance; a member without an e-mail gets the documents too, and an e-mail never gives access to the account of another instance. A removal takes the row of its e-mail and leaves the one the same instance has under another e-mail. An e-mail told on another instance takes the access of the former one.
-- Decided by: the instance, then the e-mail, and the removal of each revoked e-mail: Crash-- (CTO), [linagora/cozy-stack#5754](https://github.com/linagora/cozy-stack/pull/5754#issuecomment-8163047182) and [linagora/cozy-stack#5768](https://github.com/linagora/cozy-stack/pull/5768). The e-mail told on another instance: to be confirmed by Crash-- (CTO).
-- Why: a member invited by their Twake address alone has no e-mail, and the e-mail of an invitation may no longer be theirs.
+- Decided by: the instance, then the e-mail, and the removal of each revoked e-mail: Crash-- (CTO), [linagora/cozy-stack#5754](https://github.com/linagora/cozy-stack/pull/5754#issuecomment-8163047182) and [linagora/cozy-stack#5768](https://github.com/linagora/cozy-stack/pull/5768). The e-mail told on another instance: an e-mail is unique, Crash-- (CTO), 2026-12-30.
+- Why: a member invited by their Twake address alone has no e-mail, and an e-mail is unique: told on another instance, it is the same person, who changed instance.
 - Scope: the member routes of the grants of a shared drive, and the leave refusal of the twake app.
 
 ## 2026-12-30, [Architecture] The end of a drive of a person makes its owner's access her own

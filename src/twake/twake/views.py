@@ -1427,8 +1427,8 @@ def member_rows(grant, rows, item, adding=False):
     """The rows of a grant that stand for the member an item names. A member of a
     drive is recognised by their instance first, then by their e-mail: the drive
     holds the e-mail of the invitation, which may change. An e-mail never
-    joins two instances: it may have been given to another person since. A
-    group names its members by e-mail."""
+    joins two instances: it is unique, so told on another instance it is the
+    same person, who changed instance. A group names its members by e-mail."""
     email = (item.get("email") or "").lower()
     by_email = [row for row in rows if email and row.email == email]
     if grant.source_kind != SourceKind.SHARED_DRIVE:
