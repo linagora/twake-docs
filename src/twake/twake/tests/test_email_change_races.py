@@ -69,6 +69,63 @@ def test_a_change_told_during_a_member_write_waits_for_it(source, write):
     assert live(grant) == [(NEW, "")]
 
 
+@pytest.mark.parametrize(
+    "in_drive,during",
+    [(False, "write_member"), (True, "ensure_drive_grant")],
+    ids=["entering", "already in"],
+)
+def test_a_change_told_during_a_move_waits_for_it(alice, in_drive, during):
+    """Entering, the change comes between the read of the members and their write.
+    Already in the drive, the move has locked a row the change renames under: it
+    must hold the changes before that, or each waits for the other."""
+    factories.UserFactory(sub="bob", email=OLD)
+    document = factories.DocumentFactory(
+        link_reach="restricted", users=[(alice, "owner")]
+    )
+    if in_drive:
+        Grant.objects.create(
+            document=document,
+            source_kind="shared_drive",
+            source_id=DRIVE,
+            owner_instance="acme.example.net",
+            role="editor",
+        ).members.create(email=OLD, at=T1)
+    original = getattr(views, during)
+    told = []
+
+    def tell():
+        try:
+            told.append(change(client(), OLD, NEW, T1).status_code)
+        finally:
+            connection.close()
+
+    changing = threading.Thread(target=tell)
+
+    def crossing(*args, **kwargs):
+        done = original(*args, **kwargs) if in_drive else None
+        changing.start()
+        changing.join(timeout=1)
+        return done if in_drive else original(*args, **kwargs)
+
+    arrived = {
+        "source_id": DRIVE,
+        "owner_instance": "acme.example.net",
+        "name": "X",
+        "members": [{"email": OLD}],
+        "members_as_of": T2,
+    }
+    with mock.patch.object(views, during, crossing):
+        response = client().post(
+            f"/twake/documents/{document.pk}/gestures/apply/",
+            {"field": "move", "as_of": T2, "sub": "alice", "arrived": arrived},
+            format="json",
+        )
+    changing.join()
+
+    assert (response.status_code, told) == (200, [200])
+    assert live(document.twake_grants.get()) == [(NEW, "")]
+
+
 def test_a_change_told_between_two_batches_of_a_list_is_read_by_the_next():
     factories.UserFactory(sub="bob", email=OLD)
     grants = [grant_of("shared_drive", DRIVE) for _ in range(2)]

@@ -515,6 +515,38 @@ def test_an_addition_naming_the_former_email_is_read_at_the_new_one(
     assert role_of(bob_user, group.document) == "reader"
 
 
+@pytest.mark.parametrize(
+    "named",
+    [{}, {"workplace_fqdn": BOB["workplace_fqdn"]}],
+    ids=["by e-mail", "by e-mail and instance"],
+)
+def test_the_members_a_move_brings_are_read_at_the_new_email(
+    admin_client, plan, bob_user, named
+):
+    change(admin_client, OLD, NEW, T1)
+
+    response = admin_client.post(
+        f"/twake/documents/{plan.pk}/gestures/apply/",
+        {
+            "field": "move",
+            "as_of": T2,
+            "sub": "alice",
+            "arrived": {
+                "source_id": DRIVE,
+                "owner_instance": "acme.example.net",
+                "name": "X",
+                "members": [{"email": OLD, **named}],
+                "members_as_of": T2,
+            },
+        },
+        format="json",
+    )
+
+    assert response.status_code == 200, response.json()
+    assert role_of(bob_user, plan) == "editor"
+    assert live(plan.twake_grants.get()) == [(NEW, named.get("workplace_fqdn", ""))]
+
+
 @pytest.mark.parametrize("minutes,expected", [(4, 200), (6, 400)])
 def test_a_change_dated_ahead_of_the_clock_is_refused(
     admin_client, bob_user, minutes, expected

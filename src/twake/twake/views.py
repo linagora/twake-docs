@@ -826,6 +826,7 @@ def do_gesture(
             )
             # The members the stack read with the move, else the last list known
             if members_as_of is not None:
+                members = email_changes.follow(members)
                 write_members(serializer.instance, members, members_as_of)
             elif created:
                 copy_known_members(serializer.instance)
@@ -893,6 +894,9 @@ def apply_gesture(request, document_id):
             return not_applied(*refusal)
     column = GESTURE_DATES[data["field"]]
     with transaction.atomic():
+        # A move into a drive writes members: held before any row lock
+        if data.get("arrived"):
+            email_changes.hold()
         kept, _ = DocumentGestures.objects.select_for_update().get_or_create(
             document_id=document_id
         )
