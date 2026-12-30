@@ -19,6 +19,7 @@ from .test_grant_members import (
     T2,
     T3,
     T4,
+    end_drive,
     post,
     post_drive,
     put,
@@ -513,6 +514,17 @@ def test_an_addition_naming_the_former_email_is_read_at_the_new_one(
 
     assert live(group) == [(NEW, "")]
     assert role_of(bob_user, group.document) == "reader"
+
+
+def test_the_owner_of_an_ended_drive_named_by_the_former_email_is_found(
+    admin_client, drive, bob_user
+):
+    put_source(admin_client, T0, [{"email": OLD}])
+    change(admin_client, OLD, NEW, T1)
+
+    end_drive(admin_client, T2, owner={"email": OLD})
+
+    assert role_of(bob_user, drive.document) == "editor"
 
 
 @pytest.mark.parametrize(

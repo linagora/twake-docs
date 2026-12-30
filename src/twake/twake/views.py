@@ -1820,6 +1820,7 @@ def write_source_batch(grant_ids, members, as_of, owner=None):
         # Read by each batch: a change may be told between two of them
         email_changes.hold()
         members = email_changes.follow(members)
+        owner = owner and email_changes.follow([owner])[0]
         for grant in (
             Grant.objects.select_for_update()
             .select_related("document")
