@@ -180,7 +180,8 @@ def drive_members_of(document_ids):
         grant__source_kind=SourceKind.SHARED_DRIVE,
         removed=False,
     ).values_list("grant__document_id", "email", "workplace_fqdn"):
-        emails[document_id].add(email)
+        if email:
+            emails[document_id].add(email)
         if fqdn:
             instances[document_id].add(fqdn)
     return emails, instances

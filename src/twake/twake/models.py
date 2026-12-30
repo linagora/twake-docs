@@ -138,8 +138,8 @@ class GrantMember(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     grant = models.ForeignKey(Grant, on_delete=models.CASCADE, related_name="members")
-    # In lowercase
-    email = models.CharField(max_length=255)
+    # In lowercase; empty for a member of a drive named by their instance alone
+    email = models.CharField(max_length=255, blank=True)
     # As the SSO gives it: compared as is to the sub of the accounts
     sub = models.CharField(max_length=255, blank=True, db_index=True)
     # A host, see normalize_instance
@@ -152,7 +152,8 @@ class GrantMember(models.Model):
         db_table = "twake_grant_member"
         constraints = [
             models.UniqueConstraint(
-                fields=["grant", "email"], name="twake_grant_member_unique_email"
+                fields=["grant", "email", "workplace_fqdn"],
+                name="twake_grant_member_unique_identity",
             )
         ]
 
@@ -161,7 +162,8 @@ class GrantMember(models.Model):
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"{self.email} in {self.grant_id}{' (removed)' if self.removed else ''}"
+        name = self.email or self.workplace_fqdn
+        return f"{name} in {self.grant_id}{' (removed)' if self.removed else ''}"
 
 
 class DocumentGestures(models.Model):

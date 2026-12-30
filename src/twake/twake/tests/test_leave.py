@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from core import factories, models
 
 from twake import middleware, views
-from twake.models import Grant, GrantMember, ManagedAccess
+from twake.models import Grant, GrantMember, ManagedAccess, WorkplaceUser
 
 pytestmark = pytest.mark.django_db
 
@@ -60,6 +60,19 @@ def test_leaving_a_document_a_drive_gives_is_refused(plan, team, bob):
     assert response.status_code == 403
     assert response.json() == {"code": "held_by_grant", "grants": ["Équipe"]}
     assert models.DocumentAccess.objects.get(pk=access.pk).role == "editor"
+
+
+def test_leaving_names_the_drive_that_knows_the_member_by_their_instance(plan, team, bob):
+    """A member of a drive is recognised by their instance first: the
+    refusal still names the drive."""
+    WorkplaceUser.objects.create(user=bob, workplace_fqdn="bob.example.net")
+    team.members.update(email="", workplace_fqdn="bob.example.net")
+    held(plan, bob)
+
+    response = client_of(bob).post(f"{API}documents/{plan.pk}/leave/")
+
+    assert response.status_code == 403
+    assert response.json() == {"code": "held_by_grant", "grants": ["Équipe"]}
 
 
 def test_deleting_her_own_access_a_drive_gives_is_refused(plan, team, bob):
