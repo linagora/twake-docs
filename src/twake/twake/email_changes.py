@@ -26,6 +26,33 @@ def current(changes, email):
     return email
 
 
+def follow(items, changes=None):
+    """Members, or removals, read at the e-mail each person has now."""
+    if changes is None:
+        changes = leading_from(
+            {item["email"].lower() for item in items if item.get("email")}
+        )
+    if not changes:
+        return items
+    return [
+        {**item, "email": current(changes, item["email"])} if item.get("email") else item
+        for item in items
+    ]
+
+
+def leading_from(emails):
+    """The changes on the way from these e-mails to the ones people have now."""
+    changes, step = {}, set(emails)
+    while step:
+        found = {
+            row.previous_email: (row.email, row.at)
+            for row in EmailChange.objects.filter(previous_email__in=step)
+        }
+        changes.update(found)
+        step = {email for email, _ in found.values()} - changes.keys()
+    return changes
+
+
 def told(changes, previous, email, at):
     """The changes once `previous` -> `email` at `at` is told, or None when it
     changes nothing: given again, older than the change known for `previous`,

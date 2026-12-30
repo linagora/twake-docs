@@ -2,16 +2,20 @@
 
 import pytest
 
-from core import factories
+from core import factories, models
 
 from twake.models import EmailChange, Grant, WorkplaceUser
 
 from .test_grant_members import (
     BOB,
     DRIVE,
+    GROUP,
     T0,
     T1,
     T2,
+    T3,
+    T4,
+    post,
     post_drive,
     put_source,
     role_of,
@@ -49,6 +53,21 @@ def drive(plan):
     )
 
 
+@pytest.fixture
+def group(alice):
+    document = factories.DocumentFactory(
+        title="RH", link_reach="restricted", users=[(alice, "owner")]
+    )
+    return Grant.objects.create(
+        document=document,
+        source_kind="group",
+        source_id=GROUP,
+        organization_id="acme",
+        external_id="rh",
+        role="reader",
+    )
+
+
 def change(client, previous, email, as_of):
     return client.post(
         "/twake/users/email/",
@@ -79,6 +98,18 @@ def test_the_account_and_the_rows_take_the_new_email(admin_client, drive, bob_us
     assert role_of(bob_user, drive.document) == "editor"
 
 
+def test_rows_rewritten_then_the_change_of_the_stack_keep_the_access(
+    admin_client, drive, bob_user
+):
+    put_source(admin_client, T0, [BOB])
+    change(admin_client, OLD, NEW, T1)
+
+    post_drive(admin_client, T2, add=[on_new()], remove=[{"email": OLD}])
+
+    assert live(drive) == [(NEW, BOB["workplace_fqdn"])]
+    assert role_of(bob_user, drive.document) == "editor"
+
+
 def test_the_change_of_the_stack_then_the_rows_rewritten_keep_one_row(
     admin_client, drive, bob_user
 ):
@@ -91,6 +122,45 @@ def test_the_change_of_the_stack_then_the_rows_rewritten_keep_one_row(
     assert drive.members.filter(email=NEW).count() == 1
     assert live(drive) == [(NEW, BOB["workplace_fqdn"])]
     assert role_of(bob_user, drive.document) == "editor"
+
+
+def test_a_list_naming_the_former_email_after_the_change_keeps_the_access(
+    admin_client, drive, bob_user
+):
+    put_source(admin_client, T0, [BOB])
+    change(admin_client, OLD, NEW, T2)
+
+    put_source(admin_client, T3, [BOB])
+
+    assert live(drive) == [(NEW, BOB["workplace_fqdn"])]
+    assert role_of(bob_user, drive.document) == "editor"
+    assert not models.Invitation.objects.filter(email__iexact=OLD).exists()
+    assert not models.User.objects.filter(email__iexact=OLD).exists()
+
+
+def test_a_group_member_removed_under_the_new_email_loses_the_row(
+    admin_client, group, bob_user
+):
+    post(admin_client, T0, add=[{"email": OLD, "sub": "bob"}])
+    assert role_of(bob_user, group.document) == "reader"
+    change(admin_client, OLD, NEW, T1)
+
+    post(admin_client, T2, remove=[{"email": NEW, "sub": "bob"}])
+
+    assert live(group) == []
+    assert role_of(bob_user, group.document) is None
+
+
+def test_a_group_member_removed_under_the_former_email_loses_the_row(
+    admin_client, group, bob_user
+):
+    post(admin_client, T0, add=[{"email": OLD, "sub": "bob"}])
+    change(admin_client, OLD, NEW, T1)
+
+    post(admin_client, T2, remove=[{"email": OLD, "sub": "bob"}])
+
+    assert live(group) == []
+    assert role_of(bob_user, group.document) is None
 
 
 def test_two_accounts_are_never_merged(admin_client, drive, bob_user):
@@ -153,6 +223,44 @@ def test_the_same_change_twice_changes_once(admin_client, drive, bob_user):
 
     assert (first.json()["changed"], second.json()["changed"]) == (True, False)
     assert live(drive) == [(NEW, BOB["workplace_fqdn"])]
+
+
+@pytest.mark.parametrize("order", ["in order", "out of order"])
+def test_two_changes_end_on_the_last_email(admin_client, drive, bob_user, order):
+    put_source(admin_client, T0, [BOB])
+    changes = [(OLD, NEW, T1), (NEW, LAST, T2)]
+    if order == "out of order":
+        changes.reverse()
+
+    for previous, email, as_of in changes:
+        assert change(admin_client, previous, email, as_of).status_code == 200
+
+    bob_user.refresh_from_db()
+    assert bob_user.email == LAST
+    assert live(drive) == [(LAST, BOB["workplace_fqdn"])]
+    assert role_of(bob_user, drive.document) == "editor"
+    put_source(admin_client, T4, [BOB])
+    assert live(drive) == [(LAST, BOB["workplace_fqdn"])]
+
+
+@pytest.mark.parametrize("order", ["in order", "out of order"])
+def test_a_change_undone_comes_back_to_the_first_email(
+    admin_client, drive, bob_user, order
+):
+    put_source(admin_client, T0, [BOB])
+    changes = [(OLD, NEW, T1), (NEW, OLD, T2)]
+    if order == "out of order":
+        changes.reverse()
+
+    for previous, email, as_of in changes:
+        assert change(admin_client, previous, email, as_of).status_code == 200
+
+    bob_user.refresh_from_db()
+    assert bob_user.email == OLD
+    assert live(drive) == [(OLD, BOB["workplace_fqdn"])]
+    assert role_of(bob_user, drive.document) == "editor"
+    put_source(admin_client, T3, [{**BOB, "email": NEW}])
+    assert live(drive) == [(OLD, BOB["workplace_fqdn"])]
 
 
 def test_the_route_needs_the_service_token(session_client):

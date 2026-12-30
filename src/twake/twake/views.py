@@ -1618,7 +1618,8 @@ def grant_members(request, grant_id):
                 {"as_of": ["A more recent list of members was already given."]},
                 status=status.HTTP_409_CONFLICT,
             )
-        write_members(grant, serializer.validated_data["members"], as_of)
+        members = email_changes.follow(serializer.validated_data["members"])
+        write_members(grant, members, as_of)
         report = recompute_accesses(grant.document)
         body = describe_changes(grant.document, report, grant)
     return Response({**body, "unknown": report["unknown"]})
@@ -1713,11 +1714,12 @@ def put_source_members(request):
     owner = None
     if data["source_kind"] == SourceKind.SHARED_DRIVE and "owner" in data:
         owner = data["owner"]
+    members = email_changes.follow(data["members"])
     documents = []
     for start in range(0, len(grant_ids), SOURCE_BATCH):
         documents += write_source_batch(
             grant_ids[start : start + SOURCE_BATCH],
-            data["members"],
+            members,
             data["as_of"],
             owner,
         )
@@ -1851,6 +1853,18 @@ def source_members(request):
     serializer = serializers.SourceMembersSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    additions = email_changes.follow(data.get("add", []))
+    added = {(item.get("email") or "").lower() for item in additions}
+    # The former e-mail taken in the change that adds the new one is the row the
+    # person is moving from, not the one they have now
+    removals = [
+        followed
+        for item, followed in zip(
+            data.get("remove", []), email_changes.follow(data.get("remove", []))
+        )
+        if followed.get("email") == (item.get("email") or "").lower()
+        or followed.get("email") not in added
+    ]
     documents = []
     with transaction.atomic():
         for grant in (
@@ -1862,10 +1876,10 @@ def source_members(request):
             .order_by("document_id", "pk")
         ):
             rows = list(grant.members.all())
-            for item in data.get("add", []):
+            for item in additions:
                 written = write_member(grant, rows, item, data["at"], removed=False)
                 leave_former_instances(grant, rows, written, data["at"])
-            for item in data.get("remove", []):
+            for item in removals:
                 write_member(grant, rows, item, data["at"], removed=True)
             report = recompute_accesses(grant.document)
             documents.append(describe_changes(grant.document, report, grant))
