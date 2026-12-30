@@ -19,6 +19,7 @@ from .test_grant_members import (
     T4,
     post,
     post_drive,
+    put,
     put_source,
     role_of,
 )
@@ -488,3 +489,26 @@ def test_a_gesture_by_the_former_email_is_done_by_the_account(
 
 def test_the_route_needs_the_service_token(session_client):
     assert change(session_client, OLD, NEW, T1).status_code in (401, 403)
+
+
+def test_the_list_of_a_grant_naming_the_former_email_is_read_at_the_new_one(
+    admin_client, group, bob_user
+):
+    change(admin_client, OLD, NEW, T1)
+
+    put(admin_client, group, T2, [{"email": OLD}])
+
+    assert live(group) == [(NEW, "")]
+    assert role_of(bob_user, group.document) == "reader"
+
+
+def test_an_addition_naming_the_former_email_is_read_at_the_new_one(
+    admin_client, group, bob_user
+):
+    change(admin_client, OLD, NEW, T1)
+
+    post(admin_client, T2, add=[{"email": OLD}])
+
+    assert live(group) == [(NEW, "")]
+    assert role_of(bob_user, group.document) == "reader"
+
