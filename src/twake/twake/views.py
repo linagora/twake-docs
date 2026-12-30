@@ -509,7 +509,7 @@ def ensure_user(request):
         return list_users(request)
     serializer = serializers.EnsureUserSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    data = serializer.validated_data
+    data = email_changes.follow([serializer.validated_data])[0]
     user = models.User.objects.filter(sub=data["sub"]).first()
     created = False
     if user is None:
@@ -1036,7 +1036,7 @@ def user_settings(request):
     """Apply the language and timezone of the Workplace settings to a user."""
     serializer = serializers.UserSettingsSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    data = serializer.validated_data
+    data = email_changes.follow([serializer.validated_data])[0]
     user = models.User.objects.filter(email__iexact=data["email"]).first()
     if user is None:
         return Response({"applied": False}, status=status.HTTP_404_NOT_FOUND)
@@ -1363,10 +1363,10 @@ def managed_accesses(request, document_id):
     document = document_or_404(document_id)
     serializer = serializers.ManagedAccessesSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    wanted = {
-        item["email"].lower(): item["role"]
-        for item in serializer.validated_data["accesses"]
-    }
+    wanted = {}
+    for item in email_changes.follow(serializer.validated_data["accesses"]):
+        email = item["email"].lower()
+        wanted[email] = RoleChoices.max(wanted.get(email), item["role"])
     with transaction.atomic():
         report = ManagedAccessesSync(document, wanted).run()
     return Response(report)

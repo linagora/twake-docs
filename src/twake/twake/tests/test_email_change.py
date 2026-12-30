@@ -381,5 +381,110 @@ def create_account(client, email, sub="bob"):
     )
 
 
+def test_a_creation_replayed_under_the_former_email_makes_no_second_account(
+    admin_client, bob_user
+):
+    change(admin_client, OLD, NEW, T1)
+
+    assert create_account(admin_client, OLD).status_code == 200
+
+    assert list(models.User.objects.values_list("email", flat=True).filter(sub="bob")) == [
+        NEW
+    ]
+    assert not models.User.objects.filter(email__iexact=OLD).exists()
+
+
+def test_a_first_creation_under_the_former_email_takes_the_new_one(
+    admin_client, plan, alice
+):
+    factories.InvitationFactory(document=plan, email=OLD, role="editor", issuer=alice)
+    change(admin_client, OLD, NEW, T1)
+
+    assert create_account(admin_client, OLD).status_code == 201
+
+    bob = models.User.objects.get(sub="bob")
+    assert bob.email == NEW
+    assert role_of(bob, plan) == "editor"
+
+
+def test_a_creation_of_another_sub_under_the_former_email_is_refused(
+    admin_client, bob_user
+):
+    change(admin_client, OLD, NEW, T1)
+
+    assert create_account(admin_client, OLD, sub="carol").status_code == 409
+
+    assert list(models.User.objects.values_list("sub", "email")) == [("bob", NEW)]
+    assert EmailChange.objects.filter(previous_email=OLD).exists()
+
+
+def test_managed_accesses_naming_the_former_email_reach_the_account(
+    admin_client, plan, bob_user
+):
+    change(admin_client, OLD, NEW, T1)
+
+    admin_client.put(
+        f"/twake/documents/{plan.pk}/managed-accesses/",
+        {"accesses": [{"email": OLD, "role": "editor"}]},
+        format="json",
+    )
+
+    assert role_of(bob_user, plan) == "editor"
+    assert not models.Invitation.objects.exists()
+
+
+def test_a_share_typed_to_the_former_email_keeps_it(
+    admin_client, session_client, plan, bob_user, settings
+):
+    """A person sharing does not learn the new e-mail from a former one."""
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    change(admin_client, OLD, NEW, T1)
+
+    response = session_client.post(
+        f"/api/v1.0/twake/documents/{plan.pk}/accesses/",
+        {"email": OLD, "role": "reader"},
+        format="json",
+    )
+
+    assert response.json()["kind"] == "invitation"
+    assert role_of(bob_user, plan) is None
+    assert list(models.Invitation.objects.values_list("email", flat=True)) == [OLD]
+
+
+def test_settings_naming_the_former_email_are_applied(admin_client, bob_user):
+    change(admin_client, OLD, NEW, T1)
+
+    response = admin_client.put(
+        "/twake/users/settings/", {"email": OLD, "language": "fr-fr"}, format="json"
+    )
+
+    assert response.json()["applied"] is True
+    bob_user.refresh_from_db()
+    assert bob_user.language == "fr-fr"
+
+
+def test_a_gesture_by_the_former_email_is_done_by_the_account(
+    admin_client, plan, bob_user
+):
+    factories.UserDocumentAccessFactory(document=plan, user=bob_user, role="editor")
+    change(admin_client, OLD, NEW, T1)
+
+    response = admin_client.post(
+        f"/twake/documents/{plan.pk}/gestures/apply/",
+        {
+            "field": "title",
+            "title": "Plan B",
+            "as_of": T2,
+            "author_email": OLD,
+            "author_instance": BOB["workplace_fqdn"],
+        },
+        format="json",
+    )
+
+    assert response.status_code == 200, response.json()
+    plan.refresh_from_db()
+    assert plan.title == "Plan B"
+
+
 def test_the_route_needs_the_service_token(session_client):
     assert change(session_client, OLD, NEW, T1).status_code in (401, 403)

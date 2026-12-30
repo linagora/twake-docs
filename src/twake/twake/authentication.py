@@ -14,6 +14,8 @@ from rest_framework.exceptions import AuthenticationFailed
 from core import models
 from core.authentication import ServerToServerAuthentication
 
+from . import email_changes
+
 # The only route the side service calls on behalf of a person: it reads a
 # document with the rights of that person
 ON_BEHALF_ROUTES = {("GET", "documents-detail")}
@@ -50,7 +52,7 @@ def instance_names(instance):
 def find_author(email, instance, check_email=True):
     """The active account of the person who did a gesture in Drive, found by
     their instance (an URL or a host) and confirmed by their email, which is not
-    unique in Docs. The owner of the instance is not confirmed by her email: the
+    unique in Docs; a former email is read at the one they have now. The owner of the instance is not confirmed by her email: the
     instance names her, and the email of the instance may differ from the one of
     the SSO. Returns the account, or the status and the reason of the
     refusal: 404 no_user when no active account is on that instance, 403
@@ -64,6 +66,8 @@ def find_author(email, instance, check_email=True):
     accounts = list(models.User.objects.filter(fqdn, is_active=True)[:2])
     if not accounts:
         return None, (status.HTTP_404_NOT_FOUND, "no_user")
+    if check_email and email:
+        email = email_changes.follow([{"email": email}])[0]["email"]
     other = (email or "").lower() != (accounts[0].email or "").lower()
     if len(accounts) > 1 or (check_email and other):
         return None, (status.HTTP_403_FORBIDDEN, "forbidden")
