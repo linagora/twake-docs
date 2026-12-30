@@ -1,10 +1,12 @@
 """A person's e-mail changes in the directory: Docs follows them to the new one."""
 
+from datetime import timedelta
+
 import pytest
 
 from core import factories, models
 
-from twake.models import EmailChange, Grant, WorkplaceUser
+from twake.models import EmailChange, Grant, ManagedInvitation, WorkplaceUser
 
 from .test_grant_members import (
     BOB,
@@ -261,6 +263,122 @@ def test_a_change_undone_comes_back_to_the_first_email(
     assert role_of(bob_user, drive.document) == "editor"
     put_source(admin_client, T3, [{**BOB, "email": NEW}])
     assert live(drive) == [(OLD, BOB["workplace_fqdn"])]
+
+
+def test_the_invitations_of_the_new_email_become_accesses(admin_client, alice, bob_user):
+    """Docs refuses an invitation to the e-mail of an account: the former one has
+    none, only the new one may."""
+    invited = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    held = factories.DocumentFactory(
+        link_reach="restricted", users=[(alice, "owner"), (bob_user, "editor")]
+    )
+    factories.InvitationFactory(document=invited, email=NEW, role="editor", issuer=alice)
+    factories.InvitationFactory(document=held, email=NEW, role="reader", issuer=alice)
+
+    change(admin_client, OLD, NEW, T1)
+
+    assert role_of(bob_user, invited) == "editor"
+    assert role_of(bob_user, held) == "editor"
+    assert not models.Invitation.objects.exists()
+
+
+def test_without_an_account_a_direct_invitation_takes_the_new_email(
+    admin_client, alice
+):
+    invited = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    factories.InvitationFactory(document=invited, email=OLD, role="editor", issuer=alice)
+
+    change(admin_client, OLD, NEW, T1)
+
+    assert list(models.Invitation.objects.values_list("email", flat=True)) == [NEW]
+    bob = factories.UserFactory(sub="bob", email=NEW)
+    assert role_of(bob, invited) == "editor"
+
+
+@pytest.mark.parametrize("roles", [("editor", "reader"), ("reader", "editor")])
+def test_two_invitations_of_one_document_become_one_with_the_stronger_role(
+    admin_client, alice, roles
+):
+    """Docs holds one invitation per e-mail and document."""
+    invited = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    factories.InvitationFactory(document=invited, email=OLD, role=roles[0], issuer=alice)
+    factories.InvitationFactory(document=invited, email=NEW, role=roles[1], issuer=alice)
+
+    assert change(admin_client, OLD, NEW, T1).status_code == 200
+
+    assert list(models.Invitation.objects.values_list("email", "role")) == [
+        (NEW, "editor")
+    ]
+
+
+def test_invitations_of_two_former_emails_become_one(admin_client, alice):
+    invited = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    change(admin_client, OLD, NEW, T1)
+    factories.InvitationFactory(document=invited, email=OLD, role="editor", issuer=alice)
+    factories.InvitationFactory(document=invited, email=NEW, role="reader", issuer=alice)
+
+    assert change(admin_client, NEW, LAST, T2).status_code == 200
+
+    assert list(models.Invitation.objects.values_list("email", "role")) == [
+        (LAST, "editor")
+    ]
+
+
+def test_an_expired_invitation_does_not_raise_the_role(admin_client, alice, settings):
+    invited = factories.DocumentFactory(link_reach="restricted", users=[(alice, "owner")])
+    expired = factories.InvitationFactory(
+        document=invited, email=OLD, role="editor", issuer=alice
+    )
+    factories.InvitationFactory(document=invited, email=NEW, role="reader", issuer=alice)
+    models.Invitation.objects.filter(pk=expired.pk).update(
+        created_at=expired.created_at
+        - timedelta(seconds=settings.INVITATION_VALIDITY_DURATION + 1)
+    )
+
+    change(admin_client, OLD, NEW, T1)
+
+    assert list(models.Invitation.objects.values_list("email", "role")) == [
+        (NEW, "reader")
+    ]
+
+
+def test_an_invitation_of_a_grant_follows_the_grant(admin_client, drive, alice):
+    """Without a Docs account the grant invites; the invitation follows the row."""
+    put_source(admin_client, T0, [BOB])
+    assert models.Invitation.objects.filter(email=OLD).exists()
+
+    change(admin_client, OLD, NEW, T1)
+
+    assert list(models.Invitation.objects.values_list("email", flat=True)) == [NEW]
+    assert live(drive) == [(NEW, BOB["workplace_fqdn"])]
+
+
+def test_a_direct_invitation_meets_the_one_of_a_grant_on_the_new_email(
+    admin_client, drive, plan, alice
+):
+    """The drive told the new e-mail first: its invitation gives way to the
+    direct one, and the grant keeps its row."""
+    factories.InvitationFactory(document=plan, email=OLD, role="reader", issuer=alice)
+    put_source(admin_client, T0, [{**BOB, "email": NEW}])
+    assert models.Invitation.objects.filter(email=NEW).exists()
+
+    assert change(admin_client, OLD, NEW, T1).status_code == 200
+
+    assert list(models.Invitation.objects.values_list("email", "role")) == [
+        (NEW, "reader")
+    ]
+    assert not ManagedInvitation.objects.exists()
+    assert live(drive) == [(NEW, BOB["workplace_fqdn"])]
+    create_account(admin_client, NEW)
+    assert role_of(models.User.objects.get(sub="bob"), plan) == "editor"
+
+
+def create_account(client, email, sub="bob"):
+    return client.post(
+        "/twake/users/",
+        {"sub": sub, "email": email, "workplace_fqdn": BOB["workplace_fqdn"]},
+        format="json",
+    )
 
 
 def test_the_route_needs_the_service_token(session_client):

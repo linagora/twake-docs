@@ -586,6 +586,13 @@ def email_change(request):
             user.email = now
             user.save(update_fields=["email", "updated_at"])
         grants = {grant.pk: grant for grant in rename_members(emails - {now}, now)}
+        if user is not None:
+            convert_invitations(user, emails)
+        else:
+            for grant in Grant.objects.select_related("document").filter(
+                document_id__in=merge_invitations(emails, now)
+            ):
+                grants.setdefault(grant.pk, grant)
         documents = []
         for grant in grants.values():
             count_members(grant)
@@ -616,6 +623,59 @@ def rename_members(former, now):
         twin.save(update_fields=["read_only", "removed", "at"])
         row.delete()
     return list(grants.values())
+
+
+def convert_invitations(user, emails):
+    """The direct invitations of the person's e-mails become their accesses,
+    as Docs does for its own e-mail at the creation of an account. Those of a
+    grant follow its rows instead, so that the grant can take them back."""
+    for invitation in direct_invitations(emails).select_related("document"):
+        if invitation.is_expired:
+            continue
+        access = models.DocumentAccess.objects.filter(
+            document=invitation.document, user=user
+        ).first()
+        if access is None:
+            models.DocumentAccess.objects.create(
+                document=invitation.document, user=user, role=invitation.role
+            )
+        elif RoleChoices.max(access.role, invitation.role) != access.role:
+            access.role = invitation.role
+            access.save(update_fields=["role", "updated_at"])
+        invitation.delete()
+
+
+def merge_invitations(emails, now):
+    """Without an account, the direct invitations of the person's e-mails take
+    the one they have now. Docs holds one per e-mail and document: the newest
+    is kept, at the strongest role of those still valid. One a grant made to the
+    new e-mail gives way: the documents returned are to be recomputed."""
+    by_document = defaultdict(list)
+    for invitation in direct_invitations(emails).order_by("-created_at"):
+        by_document[invitation.document_id].append(invitation)
+    of_grants = models.Invitation.objects.filter(
+        email__iexact=now, document_id__in=by_document, twake_managed__isnull=False
+    )
+    given_way = set(of_grants.values_list("document_id", flat=True))
+    models.Invitation.objects.filter(pk__in=of_grants.values("pk")).delete()
+    for kept, *others in by_document.values():
+        role = RoleChoices.max(
+            *(i.role for i in (kept, *others) if not i.is_expired)
+        )
+        for other in others:
+            other.delete()
+        if kept.email != now or (role and role != kept.role):
+            kept.email = now
+            kept.role = role or kept.role
+            kept.save(update_fields=["email", "role", "updated_at"])
+    return given_way
+
+
+def direct_invitations(emails):
+    """The invitations to these e-mails a person made, not a grant."""
+    return models.Invitation.objects.annotate(lowered=Lower("email")).filter(
+        lowered__in=emails, twake_managed__isnull=True
+    )
 
 
 @admin_route(["POST"])
