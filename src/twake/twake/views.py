@@ -47,7 +47,7 @@ from core.tasks.access import reset_service_connections_on_commit
 from core.tasks.documents import sync_service_restorations_in_cascade
 from core.utils.treebeard import create_tree_node_with_retry
 
-from . import events, serializers, side_service
+from . import email_changes, events, serializers, side_service
 from .authentication import TwakeServerToServerAuthentication, find_author
 from .entry_points import drive_members_of, drives_of, find_by_instances, find_people
 from .entry_points import entry_points as compute_entry_points
@@ -547,6 +547,75 @@ def ensure_user(request):
         {"id": str(user.pk), "sub": user.sub, "created": created},
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
     )
+
+
+@admin_route(["POST"])
+def email_change(request):
+    """
+    A person's e-mail changed in the directory. Their account, the rows of the
+    grants and the direct invitations follow them to the e-mail they have now;
+    the change is kept, so that a list still naming a former e-mail is read at
+    the new one. A change older than the one known is ignored. Two accounts,
+    one on each e-mail, are never merged (409), and nothing is written then.
+    """
+    serializer = serializers.EmailChangeSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    previous, email = data["previous_email"].lower(), data["email"].lower()
+    with transaction.atomic():
+        before = email_changes.known()
+        after = email_changes.told(before, previous, email, data["as_of"])
+        if after is None:
+            return Response({"changed": False, "documents": []})
+        now = email_changes.current(after, email)
+        # Every e-mail of the person, the former ones and the one they have now
+        emails = {now} | {e for e in after if email_changes.current(after, e) == now}
+        accounts = list(
+            models.User.objects.select_for_update()
+            .annotate(lowered=Lower("email"))
+            .filter(lowered__in=emails)
+        )
+        if len(accounts) > 1:
+            return Response(
+                {"email": ["Two accounts hold the e-mails of this person."]},
+                status=status.HTTP_409_CONFLICT,
+            )
+        email_changes.save(before, after)
+        user = accounts[0] if accounts else None
+        if user is not None and user.email.lower() != now:
+            user.email = now
+            user.save(update_fields=["email", "updated_at"])
+        grants = {grant.pk: grant for grant in rename_members(emails - {now}, now)}
+        documents = []
+        for grant in grants.values():
+            count_members(grant)
+            report = recompute_accesses(grant.document, notify=False)
+            documents.append(describe_changes(grant.document, report, grant))
+    return Response({"changed": True, "documents": documents})
+
+
+def rename_members(former, now):
+    """The rows of former e-mails take the one the person has now; a row of the
+    same grant and instance already under it keeps the access of either."""
+    grants = {}
+    for row in GrantMember.objects.select_for_update().select_related(
+        "grant__document"
+    ).filter(email__in=former):
+        grants[row.grant_id] = row.grant
+        twin = GrantMember.objects.filter(
+            grant=row.grant, email=now, workplace_fqdn=row.workplace_fqdn
+        ).first()
+        if twin is None:
+            row.email = now
+            row.save(update_fields=["email"])
+            continue
+        newer = row if row.at > twin.at else twin
+        twin.read_only = newer.read_only
+        twin.removed = twin.removed and row.removed
+        twin.at = max(row.at, twin.at)
+        twin.save(update_fields=["read_only", "removed", "at"])
+        row.delete()
+    return list(grants.values())
 
 
 @admin_route(["POST"])

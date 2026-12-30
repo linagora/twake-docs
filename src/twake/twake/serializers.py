@@ -166,6 +166,14 @@ class EnsureUserSerializer(serializers.Serializer):
     )
 
 
+class EmailChangeSerializer(serializers.Serializer):
+    """`POST /twake/users/email/`: a person's e-mail changed in the directory."""
+
+    previous_email = serializers.EmailField()
+    email = serializers.EmailField()
+    as_of = serializers.DateTimeField()
+
+
 class UserSettingsSerializer(serializers.Serializer):
     """`PUT /twake/users/settings/`: the common settings of the Workplace."""
 
