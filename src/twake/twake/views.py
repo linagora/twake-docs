@@ -1670,6 +1670,7 @@ def grant_members(request, grant_id):
     serializer.is_valid(raise_exception=True)
     as_of = serializer.validated_data["as_of"]
     with transaction.atomic():
+        email_changes.hold()
         grant = get_object_or_404(
             Grant.objects.select_for_update().select_related("document"), pk=grant_id
         )
@@ -1774,12 +1775,11 @@ def put_source_members(request):
     owner = None
     if data["source_kind"] == SourceKind.SHARED_DRIVE and "owner" in data:
         owner = data["owner"]
-    members = email_changes.follow(data["members"])
     documents = []
     for start in range(0, len(grant_ids), SOURCE_BATCH):
         documents += write_source_batch(
             grant_ids[start : start + SOURCE_BATCH],
-            members,
+            data["members"],
             data["as_of"],
             owner,
         )
@@ -1813,6 +1813,9 @@ def write_source_batch(grant_ids, members, as_of, owner=None):
     """Give the complete list to a batch of grants, in one transaction."""
     documents = []
     with transaction.atomic():
+        # Read by each batch: a change may be told between two of them
+        email_changes.hold()
+        members = email_changes.follow(members)
         for grant in (
             Grant.objects.select_for_update()
             .select_related("document")
@@ -1913,20 +1916,21 @@ def source_members(request):
     serializer = serializers.SourceMembersSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
-    additions = email_changes.follow(data.get("add", []))
-    added = {(item.get("email") or "").lower() for item in additions}
-    # The former e-mail taken in the change that adds the new one is the row the
-    # person is moving from, not the one they have now
-    removals = [
-        followed
-        for item, followed in zip(
-            data.get("remove", []), email_changes.follow(data.get("remove", []))
-        )
-        if followed.get("email") == (item.get("email") or "").lower()
-        or followed.get("email") not in added
-    ]
     documents = []
     with transaction.atomic():
+        email_changes.hold()
+        additions = email_changes.follow(data.get("add", []))
+        added = {(item.get("email") or "").lower() for item in additions}
+        # The former e-mail taken in the change that adds the new one is the row
+        # the person is moving from, not the one they have now
+        removals = [
+            followed
+            for item, followed in zip(
+                data.get("remove", []), email_changes.follow(data.get("remove", []))
+            )
+            if followed.get("email") == (item.get("email") or "").lower()
+            or followed.get("email") not in added
+        ]
         for grant in (
             Grant.objects.select_for_update()
             .select_related("document")
