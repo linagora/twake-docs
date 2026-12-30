@@ -108,6 +108,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: the instance, then the e-mail, and the removal of each revoked e-mail: Crash-- (CTO), [linagora/cozy-stack#5754](https://github.com/linagora/cozy-stack/pull/5754#issuecomment-8163047182) and [linagora/cozy-stack#5768](https://github.com/linagora/cozy-stack/pull/5768). The e-mail told on another instance: an e-mail is unique, Crash-- (CTO), 2026-12-30. The address never given again: Crash-- (CTO), 2026-12-30.
 - Why: a member invited by their Twake address alone has no e-mail, and an e-mail is unique: told on another instance, it is the same person, who changed instance.
 - Scope: the member routes of the grants of a shared drive, and the leave refusal of the twake app.
+- Limit: the address of an instance is treated as fixed, a change of it is not handled (Crash-- (CTO), 2026-12-30). If one changes, a drive that names its person at the new address gives her nothing until she signs in to Docs there, since her e-mail is then that of an account on another instance. Her sign-in at the new address gives her the documents of the drives that name her by it. A drive that still names her at the former address gives her nothing after that sign-in.
 
 ## 2026-12-30, [Architecture] The end of a drive of a person makes its owner's access her own
 
