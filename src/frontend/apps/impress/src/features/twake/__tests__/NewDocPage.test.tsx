@@ -7,14 +7,15 @@ import { AppWrapper } from '@/tests/utils';
 import Page from '../../../pages/docs/new';
 
 const search = vi.hoisted(() => ({ current: '' }));
-const push = vi.hoisted(() => vi.fn());
+const replace = vi.hoisted(() => vi.fn());
+const ready = vi.hoisted(() => ({ current: true }));
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search.current),
 }));
 
 vi.mock('next/router', () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ replace, isReady: ready.current }),
 }));
 
 vi.mock('@/features/auth', async () => ({
@@ -36,8 +37,47 @@ describe('/docs/new', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     fetchMock.hardReset();
-    push.mockClear();
+    replace.mockClear();
+    ready.current = true;
   });
+
+  it.each([
+    [
+      'in the folder chosen in Drive',
+      'instance=a.example&dir_id=d',
+      'twake/documents/',
+      '/docs/placed',
+    ],
+    ['without any parameter', '', 'documents/', '/docs/plain'],
+  ])(
+    'creates %s only once the router has read the address',
+    async (_name, params, path, doc) => {
+      fetchMock.get(SESSION, {
+        sub: 'alice',
+        id_token: 'jwt',
+        workplace_fqdn: 'alice.example',
+      });
+      // Before the router is ready, the query is empty
+      ready.current = false;
+      search.current = '';
+      const { rerender } = render(<Page />, { wrapper: AppWrapper });
+      await waitFor(() =>
+        expect(fetchMock.callHistory.called(SESSION)).toBe(true),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(
+        fetchMock.callHistory.calls(`begin:${API}`).map((c) => c.url),
+      ).toEqual([expect.stringContaining('twake/session/')]);
+
+      ready.current = true;
+      search.current = params;
+      rerender(<Page />);
+
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(doc));
+      expect(fetchMock.callHistory.calls(`${API}${path}`)).toHaveLength(1);
+      expect(fetchMock.callHistory.calls(`begin:${API}`)).toHaveLength(2);
+    },
+  );
 
   it.each([
     ['a placed document', 'instance=a.example&dir_id=d', 'twake/documents/'],
@@ -71,7 +111,12 @@ describe('/docs/new', () => {
 
     render(<Page />, { wrapper: AppWrapper });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/placed'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/docs/placed'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fetchMock.callHistory.calls(`${API}twake/documents/`)).toHaveLength(
+      1,
+    );
+    expect(replace).toHaveBeenCalledTimes(1);
   });
 
   it('creates without reading any session in a build outside Twake', async () => {
@@ -80,7 +125,7 @@ describe('/docs/new', () => {
 
     render(<Page />, { wrapper: AppWrapper });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/plain'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/docs/plain'));
     expect(fetchMock.callHistory.called(SESSION)).toBe(false);
   });
 
@@ -95,7 +140,7 @@ describe('/docs/new', () => {
 
     render(<Page />, { wrapper: AppWrapper });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/plain'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/docs/plain'));
     expect(
       fetchMock.callHistory.called(`${API}documents/plain/link-configuration/`),
     ).toBe(false);
@@ -107,6 +152,6 @@ describe('/docs/new', () => {
 
     render(<Page />, { wrapper: AppWrapper });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/docs/plain'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/docs/plain'));
   });
 });

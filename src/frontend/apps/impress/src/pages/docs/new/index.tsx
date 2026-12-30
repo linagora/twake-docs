@@ -38,10 +38,13 @@ const Page: NextPageWithLayout = () => {
   const dirId = searchParams.get('dir_id');
   const { authenticated } = useAuth();
   // An expired id token sends the page to the SSO: creating before that would
-  // create the document again on the way back
+  // create the document again on the way back. The query is empty until the
+  // router is ready: creating before would lose the folder chosen in Drive
   const { status, fetchStatus, error } = useTwakeSession(authenticated);
-  const sessionSettled =
-    (status !== 'pending' || fetchStatus === 'idle') && !refreshURLOf(error);
+  const readyToCreate =
+    router.isReady &&
+    (status !== 'pending' || fetchStatus === 'idle') &&
+    !refreshURLOf(error);
 
   const { mutateAsync: createDocAsync, data: doc } = useCreateDoc();
   const { mutateAsync: createPlacedDocAsync, data: placedDoc } =
@@ -51,7 +54,7 @@ const Page: NextPageWithLayout = () => {
 
   const redirectToDoc = useCallback(
     (docId: string) => {
-      void router.push(`/docs/${docId}`);
+      void router.replace(`/docs/${docId}`);
     },
     [router],
   );
@@ -69,7 +72,7 @@ const Page: NextPageWithLayout = () => {
       window.location.replace(LOGIN_URL);
       return;
     }
-    if (!sessionSettled) {
+    if (!readyToCreate) {
       return;
     }
 
@@ -124,8 +127,8 @@ const Page: NextPageWithLayout = () => {
     linkReach,
     placedDoc,
     linkRole,
+    readyToCreate,
     redirectToDoc,
-    sessionSettled,
     title,
     updateDocLinkAsync,
   ]);
