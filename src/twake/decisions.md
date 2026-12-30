@@ -101,3 +101,11 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: an agent session (Claude Code), 2026-12-29, to be confirmed by Crash-- (CTO)
 - Why: the proof is used once, and only the side service needs to know that a creation follows.
 - Scope: `POST /twake/documents/` with a placement. A side service that does not know the field drops it. Docs and the side service deploy in any order, after linagora/cozy-stack#5752: once both have the mark, a stack without it refuses the only command of the creation.
+
+## 2026-12-30, [Architecture] The end of a drive of a person makes its owner's access her own
+
+- Decision: `PUT /twake/grants/members/` takes `owner` beside the list of a drive. When that list takes her off a grant, the access or the invitation the grant gave her becomes a direct one, at the role of the grant.
+- Decided by: an agent session (Claude Code), 2026-12-30, to be confirmed by Crash-- (CTO)
+- Why: the ended state of a drive lists no member, and the owner still has the drive's documents. Docs gives the owner the role of the grant (editor) because a Docs document already has its own owner, while Grist gives her the workspace as owner (Grist decision of 2026-12-25).
+- Scope: `shared_drive` grants. A replayed or older list, or a later one once she is off the grant, gives nothing. A role another grant gives her goes with that grant. A migration adds `previous_role` to `twake_managed_invitation`, with a database default, so the previous code still writes there.
+- Limit: the owner keeps only what a grant row of hers gave. When the end of a drive arrives before the first state of that drive has written its members (no row names her yet), she gets nothing from it: giving an access without the trace of a first list could give back to a replay what she lost since. Grist differs here: it gives her the access, with a dated trace that a replay does not repeat (an agent session (Claude Code), 2026-12-30, to be confirmed by Crash-- (CTO)).

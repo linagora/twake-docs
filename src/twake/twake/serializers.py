@@ -235,6 +235,8 @@ class SourceMemberListSerializer(serializers.Serializer):
     source_id = serializers.CharField(max_length=255)
     as_of = serializers.DateTimeField()
     members = MemberSerializer(many=True)
+    # The owner of an ended drive of a person, who keeps its documents
+    owner = MemberSerializer(required=False)
 
 
 class RecomputeSerializer(serializers.Serializer):

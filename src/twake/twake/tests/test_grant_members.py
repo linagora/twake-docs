@@ -9,7 +9,13 @@ import pytest
 from core import factories, models
 
 from twake import events
-from twake.models import Grant, GrantMember, ManagedAccess, WorkplaceUser
+from twake.models import (
+    Grant,
+    GrantMember,
+    ManagedAccess,
+    ManagedInvitation,
+    WorkplaceUser,
+)
 
 from .conftest import outbox
 
@@ -935,3 +941,147 @@ def test_a_group_member_is_the_account_of_her_instance_in_the_organisation(
 
     assert role_of(bob_user, plan) == "reader"
     assert role_of(other, plan) is None
+
+
+def end_drive(client, as_of, owner=None, source_kind="shared_drive"):
+    """The list of an ended drive of a person: nobody, its owner named apart."""
+    return client.put(
+        "/twake/grants/members/",
+        {
+            "source_kind": source_kind,
+            "source_id": DRIVE if source_kind == "shared_drive" else GROUP,
+            "as_of": as_of,
+            "members": [],
+            "owner": owner or BOB,
+        },
+        format="json",
+    )
+
+
+def test_the_owner_of_an_ended_drive_keeps_her_access_as_her_own(
+    admin_client, drive, bob_user, erin_user
+):
+    put_source(admin_client, T0, [BOB, ERIN])
+
+    [report] = end_drive(admin_client, T1).json()["documents"]
+
+    assert role_of(bob_user, drive.document) == "editor"
+    assert role_of(erin_user, drive.document) is None
+    assert not ManagedAccess.objects.exists()
+    assert GrantMember.objects.get(email=BOB["email"]).removed
+    assert [p["sub"] for p in report["removed"]] == ["erin"]
+
+
+def test_a_replayed_or_late_end_gives_the_owner_nothing_back(
+    admin_client, drive, bob_user
+):
+    put_source(admin_client, T0, [BOB])
+    end_drive(admin_client, T1)
+    models.DocumentAccess.objects.filter(user=bob_user).delete()
+
+    end_drive(admin_client, T1)
+    end_drive(admin_client, T2)
+    end_drive(admin_client, T0)
+    recompute(admin_client)
+
+    assert role_of(bob_user, drive.document) is None
+
+
+def test_the_owner_keeps_the_role_of_the_drive_not_the_one_of_another_grant(
+    admin_client, plan, group, bob_user
+):
+    drive = Grant.objects.create(
+        document=plan,
+        source_kind="shared_drive",
+        source_id=DRIVE,
+        owner_instance="acme.example.net",
+        role="reader",
+    )
+    put(admin_client, group, T0, [BOB])
+    group.role = "editor"
+    group.save()
+    put_source(admin_client, T0, [BOB])
+    assert role_of(bob_user, drive.document) == "editor"
+
+    end_drive(admin_client, T1)
+    put(admin_client, group, T2, [])
+
+    assert role_of(bob_user, plan) == "reader"
+
+
+def test_the_invitation_of_the_owner_of_an_ended_drive_stays(admin_client, drive):
+    put_source(admin_client, T0, [BOB])
+
+    end_drive(admin_client, T1)
+
+    invitation = models.Invitation.objects.get()
+    assert (invitation.email, invitation.role) == (BOB["email"], "editor")
+    assert not ManagedInvitation.objects.exists()
+
+
+@pytest.fixture
+def two_grants(plan, group):
+    """A drive grant that reads and a group grant that edits, on one document."""
+    group.role = "editor"
+    group.save()
+    return Grant.objects.create(
+        document=plan,
+        source_kind="shared_drive",
+        source_id=DRIVE,
+        owner_instance="acme.example.net",
+        role="reader",
+    )
+
+
+def test_the_invitation_of_the_owner_keeps_the_stronger_role_of_another_grant(
+    admin_client, plan, group, two_grants
+):
+    put(admin_client, group, T0, [BOB])
+    put_source(admin_client, T0, [BOB])
+
+    end_drive(admin_client, T1)
+
+    assert models.Invitation.objects.get().role == "editor"
+
+    put(admin_client, group, T2, [])
+
+    assert models.Invitation.objects.get().role == "reader"
+    assert not ManagedInvitation.objects.exists()
+
+
+def test_the_account_of_an_invited_owner_keeps_the_role_of_the_drive(
+    admin_client, plan, group, two_grants
+):
+    put(admin_client, group, T0, [BOB])
+    put_source(admin_client, T0, [BOB])
+    end_drive(admin_client, T1)
+
+    bob_user = factories.UserFactory(sub="bob", email=BOB["email"])
+
+    assert role_of(bob_user, plan) == "editor"
+
+    put(admin_client, group, T2, [])
+
+    assert role_of(bob_user, plan) == "reader"
+
+
+@pytest.mark.parametrize("account", [True, False])
+def test_an_owner_who_only_read_in_her_drive_keeps_reading(
+    admin_client, drive, account
+):
+    if account:
+        factories.UserFactory(sub="bob", email=BOB["email"])
+    put_source(admin_client, T0, [{**BOB, "read_only": True}])
+
+    end_drive(admin_client, T1)
+
+    kept = models.DocumentAccess if account else models.Invitation
+    assert kept.objects.exclude(role="owner").get().role == "reader"
+
+
+def test_an_owner_named_with_a_group_is_ignored(admin_client, group, bob_user):
+    put(admin_client, group, T0, [BOB])
+
+    end_drive(admin_client, T1, source_kind="group")
+
+    assert role_of(bob_user, group.document) is None

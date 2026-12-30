@@ -1073,9 +1073,9 @@ def admin_delete_grant(request, document_id, grant_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-def is_managed(invitation):
-    """Whether a grant posed this invitation."""
-    return ManagedInvitation.objects.filter(invitation=invitation).exists()
+def managed_invitation(invitation):
+    """What the grants remember of an invitation they posed, None for another."""
+    return ManagedInvitation.objects.filter(invitation=invitation).first()
 
 
 class ManagedAccessesSync:
@@ -1120,11 +1120,11 @@ class ManagedAccessesSync:
         for email, entry in self.managed.items():
             if email not in self.wanted:
                 self.take_back(email, entry)
-        for invitation in models.Invitation.objects.filter(
-            document=self.document, twake_managed__isnull=False
-        ):
-            if invitation.email.lower() not in self.wanted:
-                invitation.delete()
+        for entry in ManagedInvitation.objects.filter(
+            invitation__document=self.document
+        ).select_related("invitation"):
+            if entry.invitation.email.lower() not in self.wanted:
+                self.take_back_invitation(entry)
         return self.report
 
     def email_sharing(self, email, role, language):
@@ -1141,9 +1141,11 @@ class ManagedAccessesSync:
             ManagedInvitation.objects.create(invitation=invitation)
             self.report["invited"].append(email)
             self.email_sharing(email, role, self.sender and self.sender.language)
-        elif is_managed(invitation) and invitation.role != role:
-            invitation.role = role
-            invitation.save(update_fields=["role", "updated_at"])
+        elif managed := managed_invitation(invitation):
+            strongest = RoleChoices.max(role, managed.previous_role or role)
+            if invitation.role != strongest:
+                invitation.role = strongest
+                invitation.save(update_fields=["role", "updated_at"])
 
     def give(self, user, role):
         """An access, or the strongest of the grant role and the direct one."""
@@ -1158,8 +1160,9 @@ class ManagedAccessesSync:
                 document=self.document, email__iexact=user.email
             ).first()
             previous = ""
-            if invitation and not is_managed(invitation) and not invitation.is_expired:
-                previous = invitation.role
+            if invitation and not invitation.is_expired:
+                managed = managed_invitation(invitation)
+                previous = managed.previous_role if managed else invitation.role
             if invitation:
                 invitation.delete()
             access = models.DocumentAccess.objects.create(
@@ -1188,6 +1191,16 @@ class ManagedAccessesSync:
             access.role = strongest
             access.save(update_fields=["role", "updated_at"])
             self.report["updated"].append(email)
+
+    def take_back_invitation(self, entry):
+        """No grant anymore: the direct role comes back, or the invitation goes."""
+        invitation = entry.invitation
+        if entry.previous_role:
+            invitation.role = entry.previous_role
+            invitation.save(update_fields=["role", "updated_at"])
+            entry.delete()
+        else:
+            invitation.delete()
 
     def take_back(self, email, entry):
         """No grant anymore: the direct role comes back, or the access goes."""
@@ -1495,6 +1508,9 @@ def put_source_members(request):
     a changed list held the 146 documents of a drive for 3 s in one. A batch
     that fails leaves the ones before written; the list given again redoes the
     rest, the written ones only take the same date.
+
+    An `owner` named apart from the members of a drive keeps, as her own, the
+    access the list takes her off.
     """
     serializer = serializers.SourceMemberListSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
@@ -1504,10 +1520,16 @@ def put_source_members(request):
         .order_by("document_id", "pk")
         .values_list("pk", flat=True)
     )
+    owner = None
+    if data["source_kind"] == SourceKind.SHARED_DRIVE and "owner" in data:
+        owner = data["owner"]["email"].lower()
     documents = []
     for start in range(0, len(grant_ids), SOURCE_BATCH):
         documents += write_source_batch(
-            grant_ids[start : start + SOURCE_BATCH], data["members"], data["as_of"]
+            grant_ids[start : start + SOURCE_BATCH],
+            data["members"],
+            data["as_of"],
+            owner,
         )
     return Response({"documents": documents})
 
@@ -1515,7 +1537,25 @@ def put_source_members(request):
 SOURCE_BATCH = 50
 
 
-def write_source_batch(grant_ids, members, as_of):
+def keep_as_her_own(member):
+    """Make the access a drive gives its owner a direct one, before the list
+    that took her off is applied to the accesses."""
+    email = account_emails([member]).get(member.email, member.email)
+    role = RoleChoices.READER if member.read_only else member.grant.role
+    document_id = member.grant.document_id
+    for entry in [
+        *ManagedAccess.objects.filter(
+            access__document_id=document_id, access__user__email__iexact=email
+        ),
+        *ManagedInvitation.objects.filter(
+            invitation__document_id=document_id, invitation__email__iexact=email
+        ),
+    ]:
+        entry.previous_role = RoleChoices.max(role, entry.previous_role)
+        entry.save(update_fields=["previous_role"])
+
+
+def write_source_batch(grant_ids, members, as_of, owner=None):
     """Give the complete list to a batch of grants, in one transaction."""
     documents = []
     with transaction.atomic():
@@ -1538,7 +1578,10 @@ def write_source_batch(grant_ids, members, as_of):
                     continue
                 Grant.objects.filter(pk=grant.pk).update(members_as_of=as_of)
                 continue
+            leaving = owner and grant.members.filter(email=owner, removed=False).first()
             write_members(grant, members, as_of)
+            if leaving and grant.members.filter(pk=leaving.pk, removed=True).exists():
+                keep_as_her_own(leaving)
             report = recompute_accesses(grant.document)
             body = describe_changes(grant.document, report, grant)
             documents.append({**body, "unknown": report["unknown"]})
