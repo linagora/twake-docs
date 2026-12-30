@@ -3,6 +3,10 @@ run-name: Publish docsng ${{ inputs.tag || github.ref_name }} to ${{ inputs.chan
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - 'manifest/**'
     tags:
       - 'docsng-v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
@@ -17,7 +21,7 @@ on:
 
 jobs:
   publish:
-    uses: linagora/twake-workflows/.github/workflows/publish-manifest.yml@eb612a1ce9868fa9f83f55fb7ec83adc32fb14a6 # v1.8.0
+    uses: linagora/twake-workflows/.github/workflows/publish-manifest.yml@9a67b0450937dbbd7c1c97e7236662ac6efd9f40 # twake-workflows#25, v1.9.0 once released
     with:
       tag: ${{ inputs.tag }}
       channel: ${{ inputs.channel || 'dev' }}
