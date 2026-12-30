@@ -1065,6 +1065,18 @@ def test_the_account_of_an_invited_owner_keeps_the_role_of_the_drive(
     assert role_of(bob_user, plan) == "reader"
 
 
+def test_a_weaker_group_leaves_the_invitation_of_the_owner_at_the_role_of_the_drive(
+    admin_client, group, drive
+):
+    put_source(admin_client, T0, [BOB])
+    put(admin_client, group, T0, [BOB])
+    end_drive(admin_client, T1)
+
+    put(admin_client, group, T2, [BOB, ERIN])
+
+    assert models.Invitation.objects.get(email=BOB["email"]).role == "editor"
+
+
 @pytest.mark.parametrize("account", [True, False])
 def test_an_owner_who_only_read_in_her_drive_keeps_reading(
     admin_client, drive, account
