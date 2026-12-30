@@ -47,7 +47,7 @@ from core.tasks.access import reset_service_connections_on_commit
 from core.tasks.documents import sync_service_restorations_in_cascade
 from core.utils.treebeard import create_tree_node_with_retry
 
-from . import events, serializers, side_service
+from . import email_changes, events, serializers, side_service
 from .authentication import TwakeServerToServerAuthentication, find_author
 from .entry_points import drive_members_of, drives_of, find_by_instances, find_people
 from .entry_points import entry_points as compute_entry_points
@@ -509,7 +509,7 @@ def ensure_user(request):
         return list_users(request)
     serializer = serializers.EnsureUserSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    data = serializer.validated_data
+    data = email_changes.follow([serializer.validated_data])[0]
     user = models.User.objects.filter(sub=data["sub"]).first()
     created = False
     if user is None:
@@ -546,6 +546,135 @@ def ensure_user(request):
     return Response(
         {"id": str(user.pk), "sub": user.sub, "created": created},
         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+    )
+
+
+@admin_route(["POST"])
+def email_change(request):
+    """
+    A person's e-mail changed in the directory. Their account, the rows of the
+    grants and the direct invitations follow them to the e-mail they have now;
+    the change is kept, so that a list still naming a former e-mail is read at
+    the new one. A change older than the one known is ignored. Two accounts,
+    one on each e-mail, are never merged (409), and nothing is written then.
+    """
+    serializer = serializers.EmailChangeSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    previous, email = data["previous_email"].lower(), data["email"].lower()
+    with transaction.atomic():
+        before = email_changes.known()
+        after = email_changes.told(before, previous, email, data["as_of"])
+        if after is None:
+            return Response({"changed": False, "documents": []})
+        now = email_changes.current(after, email)
+        # Every e-mail of the person, the former ones and the one they have now
+        emails = {now} | {e for e in after if email_changes.current(after, e) == now}
+        accounts = list(
+            models.User.objects.select_for_update()
+            .annotate(lowered=Lower("email"))
+            .filter(lowered__in=emails)
+        )
+        if len(accounts) > 1:
+            return Response(
+                {"email": ["Two accounts hold the e-mails of this person."]},
+                status=status.HTTP_409_CONFLICT,
+            )
+        email_changes.save(before, after)
+        user = accounts[0] if accounts else None
+        if user is not None and user.email.lower() != now:
+            user.email = now
+            user.save(update_fields=["email", "updated_at"])
+        grants = {grant.pk: grant for grant in rename_members(emails - {now}, now)}
+        if user is not None:
+            convert_invitations(user, emails)
+        else:
+            for grant in Grant.objects.select_related("document").filter(
+                document_id__in=merge_invitations(emails, now)
+            ):
+                grants.setdefault(grant.pk, grant)
+        documents = []
+        for grant in grants.values():
+            count_members(grant)
+            report = recompute_accesses(grant.document, notify=False)
+            documents.append(describe_changes(grant.document, report, grant))
+    return Response({"changed": True, "documents": documents})
+
+
+def rename_members(former, now):
+    """The rows of former e-mails take the one the person has now; a row of the
+    same grant and instance already under it keeps the access of either."""
+    grants = {}
+    for row in GrantMember.objects.select_for_update().select_related(
+        "grant__document"
+    ).filter(email__in=former):
+        grants[row.grant_id] = row.grant
+        twin = GrantMember.objects.filter(
+            grant=row.grant, email=now, workplace_fqdn=row.workplace_fqdn
+        ).first()
+        if twin is None:
+            row.email = now
+            row.save(update_fields=["email"])
+            continue
+        newer = row if row.at > twin.at else twin
+        twin.read_only = newer.read_only
+        twin.removed = twin.removed and row.removed
+        twin.at = max(row.at, twin.at)
+        twin.save(update_fields=["read_only", "removed", "at"])
+        row.delete()
+    return list(grants.values())
+
+
+def convert_invitations(user, emails):
+    """The direct invitations of the person's e-mails become their accesses,
+    as Docs does for its own e-mail at the creation of an account. Those of a
+    grant follow its rows instead, so that the grant can take them back."""
+    for invitation in direct_invitations(emails).select_related("document"):
+        if invitation.is_expired:
+            continue
+        access = models.DocumentAccess.objects.filter(
+            document=invitation.document, user=user
+        ).first()
+        if access is None:
+            models.DocumentAccess.objects.create(
+                document=invitation.document, user=user, role=invitation.role
+            )
+        elif RoleChoices.max(access.role, invitation.role) != access.role:
+            access.role = invitation.role
+            access.save(update_fields=["role", "updated_at"])
+        invitation.delete()
+
+
+def merge_invitations(emails, now):
+    """Without an account, the direct invitations of the person's e-mails take
+    the one they have now. Docs holds one per e-mail and document: the newest
+    is kept, at the strongest role of those still valid. One a grant made to the
+    new e-mail gives way: the documents returned are to be recomputed."""
+    by_document = defaultdict(list)
+    for invitation in direct_invitations(emails).order_by("-created_at"):
+        by_document[invitation.document_id].append(invitation)
+    of_grants = models.Invitation.objects.filter(
+        email__iexact=now, document_id__in=by_document, twake_managed__isnull=False
+    )
+    given_way = set(of_grants.values_list("document_id", flat=True))
+    models.Invitation.objects.filter(pk__in=of_grants.values("pk")).delete()
+    for kept, *others in by_document.values():
+        role = RoleChoices.max(
+            *(i.role for i in (kept, *others) if not i.is_expired)
+        )
+        for other in others:
+            other.delete()
+        if kept.email != now or (role and role != kept.role):
+            kept.email = now
+            kept.role = role or kept.role
+            kept.save(update_fields=["email", "role", "updated_at"])
+    return given_way
+
+
+def direct_invitations(emails):
+    """The invitations to these e-mails a person made, not a grant."""
+    return models.Invitation.objects.annotate(lowered=Lower("email")).filter(
+        lowered__in=emails, twake_managed__isnull=True
     )
 
 
@@ -697,6 +826,7 @@ def do_gesture(
             )
             # The members the stack read with the move, else the last list known
             if members_as_of is not None:
+                members = email_changes.follow(members)
                 write_members(serializer.instance, members, members_as_of)
             elif created:
                 copy_known_members(serializer.instance)
@@ -764,6 +894,9 @@ def apply_gesture(request, document_id):
             return not_applied(*refusal)
     column = GESTURE_DATES[data["field"]]
     with transaction.atomic():
+        # A move into a drive writes members: held before any row lock
+        if data.get("arrived"):
+            email_changes.hold()
         kept, _ = DocumentGestures.objects.select_for_update().get_or_create(
             document_id=document_id
         )
@@ -907,7 +1040,7 @@ def user_settings(request):
     """Apply the language and timezone of the Workplace settings to a user."""
     serializer = serializers.UserSettingsSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    data = serializer.validated_data
+    data = email_changes.follow([serializer.validated_data])[0]
     user = models.User.objects.filter(email__iexact=data["email"]).first()
     if user is None:
         return Response({"applied": False}, status=status.HTTP_404_NOT_FOUND)
@@ -1234,10 +1367,10 @@ def managed_accesses(request, document_id):
     document = document_or_404(document_id)
     serializer = serializers.ManagedAccessesSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    wanted = {
-        item["email"].lower(): item["role"]
-        for item in serializer.validated_data["accesses"]
-    }
+    wanted = {}
+    for item in email_changes.follow(serializer.validated_data["accesses"]):
+        email = item["email"].lower()
+        wanted[email] = RoleChoices.max(wanted.get(email), item["role"])
     with transaction.atomic():
         report = ManagedAccessesSync(document, wanted).run()
     return Response(report)
@@ -1541,6 +1674,7 @@ def grant_members(request, grant_id):
     serializer.is_valid(raise_exception=True)
     as_of = serializer.validated_data["as_of"]
     with transaction.atomic():
+        email_changes.hold()
         grant = get_object_or_404(
             Grant.objects.select_for_update().select_related("document"), pk=grant_id
         )
@@ -1549,7 +1683,8 @@ def grant_members(request, grant_id):
                 {"as_of": ["A more recent list of members was already given."]},
                 status=status.HTTP_409_CONFLICT,
             )
-        write_members(grant, serializer.validated_data["members"], as_of)
+        members = email_changes.follow(serializer.validated_data["members"])
+        write_members(grant, members, as_of)
         report = recompute_accesses(grant.document)
         body = describe_changes(grant.document, report, grant)
     return Response({**body, "unknown": report["unknown"]})
@@ -1682,6 +1817,10 @@ def write_source_batch(grant_ids, members, as_of, owner=None):
     """Give the complete list to a batch of grants, in one transaction."""
     documents = []
     with transaction.atomic():
+        # Read by each batch: a change may be told between two of them
+        email_changes.hold()
+        members = email_changes.follow(members)
+        owner = owner and email_changes.follow([owner])[0]
         for grant in (
             Grant.objects.select_for_update()
             .select_related("document")
@@ -1784,6 +1923,19 @@ def source_members(request):
     data = serializer.validated_data
     documents = []
     with transaction.atomic():
+        email_changes.hold()
+        additions = email_changes.follow(data.get("add", []))
+        added = {(item.get("email") or "").lower() for item in additions}
+        # The former e-mail taken in the change that adds the new one is the row
+        # the person is moving from, not the one they have now
+        removals = [
+            followed
+            for item, followed in zip(
+                data.get("remove", []), email_changes.follow(data.get("remove", []))
+            )
+            if followed.get("email") == (item.get("email") or "").lower()
+            or followed.get("email") not in added
+        ]
         for grant in (
             Grant.objects.select_for_update()
             .select_related("document")
@@ -1793,10 +1945,10 @@ def source_members(request):
             .order_by("document_id", "pk")
         ):
             rows = list(grant.members.all())
-            for item in data.get("add", []):
+            for item in additions:
                 written = write_member(grant, rows, item, data["at"], removed=False)
                 leave_former_instances(grant, rows, written, data["at"])
-            for item in data.get("remove", []):
+            for item in removals:
                 write_member(grant, rows, item, data["at"], removed=True)
             report = recompute_accesses(grant.document)
             documents.append(describe_changes(grant.document, report, grant))

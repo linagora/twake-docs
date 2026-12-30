@@ -76,6 +76,25 @@ def workplace_fqdn_of(user_id):
     )
 
 
+class EmailChange(models.Model):
+    """
+    A person's e-mail changed in the directory, at `at`. A member, a removal or
+    an account still naming the former e-mail is read at the new one: a drive
+    whose owner is on another stack keeps naming the former one.
+    """
+
+    # In lowercase, as `email`
+    previous_email = models.CharField(max_length=255, primary_key=True)
+    email = models.CharField(max_length=255)
+    at = models.DateTimeField()
+
+    class Meta:
+        db_table = "twake_email_change"
+
+    def __str__(self):
+        return f"{self.previous_email} -> {self.email}"
+
+
 class SourceKind(models.TextChoices):
     """Where a grant comes from."""
 
