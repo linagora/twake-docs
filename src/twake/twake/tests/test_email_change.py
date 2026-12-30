@@ -2,6 +2,8 @@
 
 from datetime import timedelta
 
+from django.utils import timezone
+
 import pytest
 
 from core import factories, models
@@ -512,3 +514,13 @@ def test_an_addition_naming_the_former_email_is_read_at_the_new_one(
     assert live(group) == [(NEW, "")]
     assert role_of(bob_user, group.document) == "reader"
 
+
+@pytest.mark.parametrize("minutes,expected", [(4, 200), (6, 400)])
+def test_a_change_dated_ahead_of_the_clock_is_refused(
+    admin_client, bob_user, minutes, expected
+):
+    as_of = (timezone.now() + timedelta(minutes=minutes)).isoformat()
+
+    assert change(admin_client, OLD, NEW, as_of).status_code == expected
+
+    assert EmailChange.objects.exists() == (expected == 200)

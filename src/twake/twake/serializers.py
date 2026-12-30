@@ -13,6 +13,8 @@ from .models import Grant, SourceKind, normalize_instance
 
 LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 HOST = re.compile(rf"{LABEL}(?:\.{LABEL})*(?::\d{{1,5}})?", re.IGNORECASE | re.ASCII)
+# How far ahead of the clock of Docs a date of the side service may be
+CLOCK_SKEW = datetime.timedelta(minutes=5)
 
 
 class MillisecondDateTimeField(serializers.DateTimeField):
@@ -172,6 +174,13 @@ class EmailChangeSerializer(serializers.Serializer):
     previous_email = serializers.EmailField()
     email = serializers.EmailField()
     as_of = serializers.DateTimeField()
+
+    def validate_as_of(self, value):
+        # Kept, a date ahead of the clock would make every later change look older
+        latest = datetime.datetime.now(datetime.timezone.utc) + CLOCK_SKEW
+        if value > latest:
+            raise serializers.ValidationError("This date is in the future.")
+        return value
 
 
 class UserSettingsSerializer(serializers.Serializer):
