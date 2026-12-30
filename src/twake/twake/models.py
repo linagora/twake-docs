@@ -215,11 +215,15 @@ class ManagedAccess(models.Model):
 
 class ManagedInvitation(models.Model):
     """An invitation the side service posed because of grants, for a member
-    without a Docs account: taken back with the grant, never converted into a
-    direct access."""
+    without a Docs account: taken back with the grant, unless it holds a direct
+    role to give back."""
 
     invitation = models.OneToOneField(
         Invitation, on_delete=models.CASCADE, related_name="twake_managed"
+    )
+    # As on ManagedAccess. The database default lets the previous code insert
+    previous_role = models.CharField(
+        max_length=20, choices=RoleChoices.choices, blank=True, db_default=""
     )
 
     class Meta:

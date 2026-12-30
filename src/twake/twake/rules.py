@@ -123,8 +123,9 @@ def user_created(sender, instance, created, **kwargs):
     from .views import recompute_accesses  # noqa: PLC0415
 
     email = instance.email.lower()
+    # One that holds a direct role stays: `give` reads it, or Docs converts it
     models.Invitation.objects.filter(
-        email__iexact=email, twake_managed__isnull=False
+        email__iexact=email, twake_managed__previous_role=""
     ).delete()
     documents = models.Document.objects.filter(
         twake_grants__members__email=email, twake_grants__members__removed=False
