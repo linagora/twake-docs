@@ -1058,6 +1058,44 @@ def test_the_invitation_of_the_owner_of_an_ended_drive_stays(admin_client, drive
     assert not ManagedInvitation.objects.exists()
 
 
+def test_an_owner_whose_account_has_another_email_keeps_the_role_of_the_drive(
+    admin_client, drive
+):
+    account = factories.UserFactory(sub="bob", email="robert@example.com")
+    settle(account, BOB["workplace_fqdn"])
+    put_source(admin_client, T0, [BOB])
+    assert role_of(account, drive.document) == "editor"
+
+    end_drive(admin_client, T1)
+
+    assert role_of(account, drive.document) == "editor"
+
+
+def test_an_owner_named_without_an_email_keeps_the_role_of_the_drive(
+    admin_client, drive, bob_user
+):
+    settle(bob_user, BOB["workplace_fqdn"])
+    put_source(admin_client, T0, [AT_BOB])
+
+    response = end_drive(admin_client, T1, owner=AT_BOB)
+
+    assert response.status_code == 200
+    assert role_of(bob_user, drive.document) == "editor"
+
+
+def test_without_an_email_nothing_is_kept_as_her_own(admin_client, drive):
+    other = factories.UserFactory(email="")
+    access = factories.UserDocumentAccessFactory(
+        document=drive.document, user=other, role="reader"
+    )
+    put_source(admin_client, T0, [AT_BOB])
+    ManagedAccess.objects.create(access=access, previous_role="reader")
+
+    end_drive(admin_client, T1, owner=AT_BOB)
+
+    assert role_of(other, drive.document) == "reader"
+
+
 @pytest.fixture
 def two_grants(plan, group):
     """A drive grant that reads and a group grant that edits, on one document."""

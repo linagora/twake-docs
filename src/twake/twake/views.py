@@ -1643,7 +1643,7 @@ def put_source_members(request):
     )
     owner = None
     if data["source_kind"] == SourceKind.SHARED_DRIVE and "owner" in data:
-        owner = data["owner"]["email"].lower()
+        owner = data["owner"]
     documents = []
     for start in range(0, len(grant_ids), SOURCE_BATCH):
         documents += write_source_batch(
@@ -1662,6 +1662,8 @@ def keep_as_her_own(member):
     """Make the access a drive gives its owner a direct one, before the list
     that took her off is applied to the accesses."""
     email = account_emails([member]).get(member.pk, member.email)
+    if not email:
+        return
     role = RoleChoices.READER if member.read_only else member.grant.role
     document_id = member.grant.document_id
     for entry in [
@@ -1699,10 +1701,14 @@ def write_source_batch(grant_ids, members, as_of, owner=None):
                     continue
                 Grant.objects.filter(pk=grant.pk).update(members_as_of=as_of)
                 continue
-            leaving = owner and grant.members.filter(email=owner, removed=False).first()
+            leaving = []
+            if owner:
+                # Named as a member is: by her instance, then by her e-mail
+                found = member_rows(grant, list(grant.members.all()), owner)
+                leaving = [row.pk for row in found if not row.removed]
             write_members(grant, members, as_of)
-            if leaving and grant.members.filter(pk=leaving.pk, removed=True).exists():
-                keep_as_her_own(leaving)
+            for row in grant.members.filter(pk__in=leaving, removed=True):
+                keep_as_her_own(row)
             report = recompute_accesses(grant.document)
             body = describe_changes(grant.document, report, grant)
             documents.append({**body, "unknown": report["unknown"]})
