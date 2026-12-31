@@ -377,6 +377,58 @@ def test_a_direct_invitation_meets_the_one_of_a_grant_on_the_new_email(
     assert role_of(models.User.objects.get(sub="bob"), plan) == "editor"
 
 
+@pytest.mark.parametrize(
+    "drive_role,group_role", [("editor", "reader"), ("reader", "editor")]
+)
+def test_the_role_kept_of_an_ended_drive_follows_the_new_email(
+    admin_client, drive, group, drive_role, group_role
+):
+    """A document of the drive is also shared with a group of its owner."""
+    document = drive.document
+    drive.role = drive_role
+    drive.save()
+    group.document, group.role = document, group_role
+    group.save()
+    put(admin_client, group, T0, [BOB])
+    put_source(admin_client, T0, [BOB])
+    end_drive(admin_client, T1)
+
+    change(admin_client, OLD, NEW, T2)
+
+    assert list(models.Invitation.objects.values_list("email", "role")) == [
+        (NEW, drive_role)
+    ]
+    create_account(admin_client, NEW)
+    bob = models.User.objects.get(sub="bob")
+    assert role_of(bob, document) == "editor"
+    put(admin_client, group, T3, [])
+    assert role_of(bob, document) == drive_role
+
+
+@pytest.mark.parametrize(
+    "drive_role,group_role", [("editor", "reader"), ("reader", "editor")]
+)
+def test_the_role_kept_of_an_ended_drive_reaches_the_account_of_the_new_email(
+    admin_client, drive, group, drive_role, group_role
+):
+    """The account of the new e-mail was created before the change was told."""
+    document = drive.document
+    drive.role = drive_role
+    drive.save()
+    group.document, group.role = document, group_role
+    group.save()
+    put(admin_client, group, T0, [BOB])
+    put_source(admin_client, T0, [BOB])
+    end_drive(admin_client, T1)
+    bob = factories.UserFactory(sub="bob", email=NEW)
+
+    change(admin_client, OLD, NEW, T2)
+
+    assert role_of(bob, document) == "editor"
+    put(admin_client, group, T3, [])
+    assert role_of(bob, document) == drive_role
+
+
 def create_account(client, email, sub="bob"):
     return client.post(
         "/twake/users/",

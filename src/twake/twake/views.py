@@ -586,6 +586,7 @@ def email_change(request):
             user.email = now
             user.save(update_fields=["email", "updated_at"])
         grants = {grant.pk: grant for grant in rename_members(emails - {now}, now)}
+        release_direct_roles(emails)
         if user is not None:
             convert_invitations(user, emails)
         else:
@@ -623,6 +624,20 @@ def rename_members(former, now):
         twin.save(update_fields=["read_only", "removed", "at"])
         row.delete()
     return list(grants.values())
+
+
+def release_direct_roles(emails):
+    """An invitation of a grant that holds a direct role becomes a direct one at
+    that role, to follow the person as the direct invitations do."""
+    for entry in (
+        ManagedInvitation.objects.annotate(lowered=Lower("invitation__email"))
+        .filter(lowered__in=emails)
+        .exclude(previous_role="")
+        .select_related("invitation")
+    ):
+        entry.invitation.role = entry.previous_role
+        entry.invitation.save(update_fields=["role", "updated_at"])
+        entry.delete()
 
 
 def convert_invitations(user, emails):
